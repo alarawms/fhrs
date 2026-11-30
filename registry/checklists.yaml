@@ -116,3 +116,41 @@ map:
   MIMAG.sediment: environmental
   MIGS.ba.food-farm_env.6.0: environmental
   MIGS.ba.food-human_foods.6.0: environmental
+
+  # --- 2026-11 live-harvest coverage (surfaced by the unmapped queue, reviewed) --
+  # DDBJ Models / NCBI package forms found by the first full cycle; habitat
+  # suffixes follow the same bucket grammar as the MIMAG/MIMARKS entries above.
+  # MIGS.ba.* plain and MIGS.eu.* plain stay "other" (deliberate ambiguity rule).
+  MIGS.ba.6.0: other
+  MIGS.eu: other
+  MIGS.eu.6.0: other
+  MIMARKS.specimen.6.0: other
+  MIMARKS.survey.miscellaneous.6.0: other
+  MIGS.ba.human-associated.6.0: host_associated
+  MIGS.eu.human-associated.6.0: host_associated
+  MIGS.eu.host-associated.6.0: host_associated
+  MIMARKS.specimen.host-associated.6.0: host_associated
+  MIMAG.symbiont-associated.6.0: host_associated
+  MIMARKS.specimen.symbiont-associated.6.0: host_associated
+  MIMS.me.plant-associated.6.0: plant
+  MIMARKS.specimen.plant-associated.6.0: plant
+  MIGS.eu.plant-associated.6.0: plant
+  MIGS.ba.soil.6.0: soil
+  MIGS.eu.soil.6.0: soil
+  MIMARKS.specimen.soil.6.0: soil
+  MIGS.ba.water.6.0: environmental
+  MIGS.ba.wastewater.6.0: environmental
+  MIGS.ba.sediment.6.0: environmental
+  MIGS.vi.water.6.0: environmental
+  MIGS.vi.wastewater.6.0: environmental
+  MIGS.vi.agriculture.6.0: environmental
+  MIGS.eu.water.6.0: environmental
+  MIGS.eu.sediment.6.0: environmental
+  MIMARKS.specimen.water.6.0: environmental
+  MIMS.me.wastewater.6.0: environmental
+  MIMS.me.microbial.6.0: metagenome
+  MIMARKS.survey.microbial.6.0: metagenome
+  MIMS.me.human-vaginal.6.0: human
+  Human: human
+  Virus.1.0: pathogen
+  Beta-lactamase.1.0: pathogen
