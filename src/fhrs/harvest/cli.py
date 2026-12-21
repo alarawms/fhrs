@@ -62,7 +62,7 @@ def _run_source(source: str, args, settings, engine, geo, registry) -> dict:
         )
         stats = None
         if not args.no_stats:
-            stats = build_snapshot(session, settings.country_code, settings.numbers_out)
+            stats = build_snapshot(session, settings.country_code, settings.numbers_out, geo=geo)
     out = report.__dict__ | {"ingest": report.ingest.__dict__}
     if stats is not None:
         out["stats"] = stats["samples"]
