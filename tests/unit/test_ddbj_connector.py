@@ -109,8 +109,17 @@ def test_search_pages_falls_back_to_cursor_at_deep_paging_cap():
         requests.append(dict(params))
         if "cursor" in params:
             # cursor request: token only + perPage, no filters, no page
-            assert params == {"cursor": "tok200", "perPage": "50"}
-            body = {"items": [{"identifier": "SAMD-C"}], "pagination": {"hasNext": False}}
+            assert set(params) == {"cursor", "perPage"}
+            if params["cursor"] == "tok200":
+                body = {
+                    "items": [{"identifier": "SAMD-C1"}],
+                    "pagination": {"hasNext": True, "nextCursor": "tok-c1"},
+                }
+            else:
+                # must follow the FRESH token from the previous cursor response,
+                # never the original numbered page's token again
+                assert params["cursor"] == "tok-c1"
+                body = {"items": [{"identifier": "SAMD-C2"}], "pagination": {"hasNext": False}}
         else:
             page = int(params["page"])
             assert page <= 200, "numbered page beyond the 10k cap must never be requested"
@@ -130,9 +139,14 @@ def test_search_pages_falls_back_to_cursor_at_deep_paging_cap():
             per_page=50,
         )
     )
-    assert len(pages) == 3  # pages 199, 200, then the cursor continuation
-    assert [p["items"][0]["identifier"] for p in pages] == ["SAMD-199", "SAMD-200", "SAMD-C"]
-    assert len(requests) == 3
+    assert len(pages) == 4  # pages 199, 200, then two cursor continuations
+    assert [p["items"][0]["identifier"] for p in pages] == [
+        "SAMD-199",
+        "SAMD-200",
+        "SAMD-C1",
+        "SAMD-C2",
+    ]
+    assert len(requests) == 4
 
 
 def test_search_pages_cap_without_cursor_is_a_clear_error():
@@ -148,4 +162,27 @@ def test_search_pages_cap_without_cursor_is_a_clear_error():
 
     client = DdbjClient(fetch=fetch)
     with pytest.raises(RuntimeError, match="nextCursor"):
+        list(client.search_pages("biosample", field="geoLocName", value="Saudi", start_page=200))
+
+
+def test_search_pages_cursor_token_must_advance():
+    """A repeated nextCursor would re-serve the same page forever (the live 3-hour
+    no-progress loop of 2026-12-21) — raise instead of spinning."""
+    import json
+
+    def fetch(path, params):
+        if "cursor" in params:
+            body = {
+                "items": [{"identifier": "SAMD-C"}],
+                "pagination": {"hasNext": True, "nextCursor": params["cursor"]},
+            }
+        else:
+            body = {
+                "items": [{"identifier": "SAMD-200"}],
+                "pagination": {"page": 200, "hasNext": True, "nextCursor": "tok200"},
+            }
+        return 200, json.dumps(body).encode()
+
+    client = DdbjClient(fetch=fetch)
+    with pytest.raises(RuntimeError, match="did not advance"):
         list(client.search_pages("biosample", field="geoLocName", value="Saudi", start_page=200))

@@ -236,9 +236,15 @@ class DdbjClient:
             pagination = body.get("pagination", {})
             if not pagination.get("hasNext", False):
                 return
-            if cursor is None and page * per_page > DEEP_PAGE_CAP:
-                cursor = pagination.get("nextCursor")
-                if not cursor:
+            if cursor is not None or page * per_page > DEEP_PAGE_CAP:
+                # Cursor mode: EVERY response carries a fresh nextCursor that must be
+                # followed — reusing the initial token re-serves the same page forever
+                # (found live 2026-12-21 as a no-DB-write infinite loop).
+                next_cursor = pagination.get("nextCursor")
+                if not next_cursor:
                     raise RuntimeError(
-                        "DDBJ deep-paging cap reached and the response offered no nextCursor"
+                        "DDBJ deep-paging continuation offered no nextCursor"
                     )
+                if next_cursor == cursor:
+                    raise RuntimeError("DDBJ nextCursor token did not advance")
+                cursor = next_cursor
