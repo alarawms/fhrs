@@ -155,3 +155,37 @@ def test_replay_does_not_double_count_unmapped(session, corpus, geo, registry, p
     after = build_snapshot(session, "SA")
     assert after["unmapped_checklists"] == [{"checklist_id": "MADEUP.9.9", "occurrences": 1}]
     assert after["samples"] == before["samples"]
+
+
+def test_content_bucket_follows_effective_checklist(session, geo, registry, payload_root):
+    """A losing checklist candidate must not re-bucket the sample. DDBJ's generic
+    package payloads were overwriting content_bucket even though the stored
+    checklist_id stayed the stronger ENA one (found via the 2026-12-21 full cycle:
+    metagenome 12,296 → 10,022 and soil 1,904 → 584 after the DDBJ pass)."""
+    from fhrs.harvest.ingest import ingest_bytes
+    from fhrs.core.models import Sample
+
+    first = {
+        "sample_accession": "SAMEA2000001",
+        "country": "Saudi Arabia",
+        "checklist": "ERC000047",
+        "collection_date": "2024-01-01",
+    }
+    second = dict(first, checklist="Generic")  # default package, weaker evidence
+    ingest_bytes(session, __import__("json").dumps(first).encode(), "ena", geo=geo, registry=registry, payload_root=payload_root)
+    ingest_bytes(session, __import__("json").dumps(second).encode(), "ddbj", geo=geo, registry=registry, payload_root=payload_root)
+    s = session.scalar(select(Sample).where(Sample.canonical_accession == "SAMEA2000001"))
+    assert s.checklist_id == "ERC000047"  # first-writer-wins, conflict audited
+    assert s.content_bucket == "metagenome"  # NOT the losing candidate's bucket
+
+
+def test_unmapped_incoming_checklist_does_not_clear_bucket(session, geo, registry, payload_root):
+    from fhrs.harvest.ingest import ingest_bytes
+    from fhrs.core.models import Sample
+
+    first = {"sample_accession": "SAMEA2000002", "country": "Saudi Arabia", "checklist": "ERC000047"}
+    second = dict(first, checklist="MADEUP.9.9")
+    ingest_bytes(session, __import__("json").dumps(first).encode(), "ena", geo=geo, registry=registry, payload_root=payload_root)
+    ingest_bytes(session, __import__("json").dumps(second).encode(), "ddbj", geo=geo, registry=registry, payload_root=payload_root)
+    s = session.scalar(select(Sample).where(Sample.canonical_accession == "SAMEA2000002"))
+    assert s.content_bucket == "metagenome"

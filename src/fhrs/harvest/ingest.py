@@ -306,8 +306,12 @@ def _bucket_checklist(
             row.last_event_id = event_id
         if record.checklist_id not in report.unmapped_checklists:
             report.unmapped_checklists.append(record.checklist_id)
-    else:
-        sample.content_bucket = bucket
+    # The bucket derives from the sample's EFFECTIVE checklist (post-merge), not the
+    # incoming record's: a candidate that lost its merge conflict must not re-bucket
+    # the sample (same N1 class as null-overwrites, one derived field over).
+    effective = registry.bucket_for(sample.checklist_id)
+    if effective is not None:
+        sample.content_bucket = effective
 
 
 def _flag_for_curation(session: Session, sample: Sample, evidence: list) -> None:
