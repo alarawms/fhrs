@@ -6,16 +6,16 @@ from sqlalchemy import text
 from fhrs.stats.build import build_snapshot, latest_snapshot
 
 EXPECTED = {
-    "total": 4,
-    "public": 3,
+    "total": 5,
+    "public": 4,
     "in_curation": 1,
-    "by_tier": {"A": 2, "B": 1, "C": 1},
-    "by_content_type": {"metagenome": 2, "unmapped": 1},
+    "by_tier": {"A": 3, "B": 1, "C": 1},
+    "by_content_type": {"metagenome": 2, "unmapped": 1, "other": 1},
     "with_coordinates": 3,
-    "with_collection_date": 3,
+    "with_collection_date": 4,
     "marine_eez": 0,
     "studies": 1,
-    "source_events": 6,
+    "source_events": 7,
     "dropped_out_of_scope": 1,
 }
 

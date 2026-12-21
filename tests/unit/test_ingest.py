@@ -22,14 +22,14 @@ def _sample(session, accession):
 
 def test_corpus_counts(corpus, session):
     report = corpus
-    assert report.events == 6
-    assert report.samples_created == 4
+    assert report.events == 7
+    assert report.samples_created == 5
     # fixture 03 contributes two previously-unseen aliases (the canonical SAMEA form
     # of its SAMN primary, plus the native SAMN string) — one merge event each
     assert report.samples_merged == 2
     assert report.dropped_out_of_scope == 1
     assert report.unmapped_checklists == ["MADEUP.9.9"]
-    assert session.scalar(select(func.count()).select_from(Sample)) == 4
+    assert session.scalar(select(func.count()).select_from(Sample)) == 5
 
 
 def test_n1_weak_payload_never_erases(session, corpus):
@@ -71,7 +71,7 @@ def test_n3_identity_resolved_before_visibility(session, corpus):
     )
     assert merged == {"SAMN2220001", "SAMEA2220001"}
     # one canonical record — the second accession never created a twin
-    assert session.scalar(select(func.count()).select_from(Sample)) == 4
+    assert session.scalar(select(func.count()).select_from(Sample)) == 5
 
 
 def test_n4_no_sentinel_studies(session, corpus):
@@ -142,7 +142,7 @@ def test_reingest_same_payload_is_idempotent(session, corpus, geo, registry, pay
         payload_root=payload_root,
     )
     assert report.events == 0 and report.skipped_duplicates == 1
-    assert session.scalar(select(func.count()).select_from(Sample)) == 4
+    assert session.scalar(select(func.count()).select_from(Sample)) == 5
 
 
 def test_replay_does_not_double_count_unmapped(session, corpus, geo, registry, payload_root):
@@ -151,7 +151,7 @@ def test_replay_does_not_double_count_unmapped(session, corpus, geo, registry, p
 
     before = build_snapshot(session, "SA")
     report = replay(session, geo=geo, registry=registry, payload_root=payload_root)
-    assert report.events == 6
+    assert report.events == 7
     after = build_snapshot(session, "SA")
     assert after["unmapped_checklists"] == [{"checklist_id": "MADEUP.9.9", "occurrences": 1}]
     assert after["samples"] == before["samples"]

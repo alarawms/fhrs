@@ -50,6 +50,11 @@ map:
   # ENA default sample checklist — the catch-all every record can claim; carries no
   # content signal, so it is deliberately "other" (a reviewed choice, N5).
   ERC000011: other
+  # ENA Tree of Life checklist (BGE / ERGA / Genoscope reference-genome vouchers;
+  # surfaced by the full ENA re-harvest 2026-12-21, example SAMEA124875377, a Clytie
+  # syriaca voucher). The vocabulary has no reference-genome bucket and ToL samples
+  # span taxa, so the reviewed mapping is "other".
+  ERC000053: other
 
   # --- NCBI package-style named checklists ---------------------------------------
   # Ambiguous microbial isolate packages (MIGS.ba, Microbe) deliberately map to
