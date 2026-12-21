@@ -247,6 +247,18 @@ sliced into date windows planned against live per-window counts, with per-window
 checkpoints for crash resume. A scheduler runs the cycle weekly; each source run ends
 by rebuilding the statistics snapshot.
 
+The full cycle of \nSnapshotDate\ characterises the layer with ledger numbers rather
+than anecdote: \nHarQueries\ scoped queries fetched \nHarFetched\ candidate rows across
+the three archives (\nHarDupSkipped\ cross-query-family duplicates skipped on arrival).
+Of those, \nHarUnchanged\ were already-known payloads confirmed unchanged by content
+hash --- the idempotency that makes NCBI's full rediscovery affordable --- while
+\nHarNewEvents\ produced new or changed source events, creating \nHarCreated\ canonical
+samples and folding \nHarMerged\ into existing ones; \nHarDropped\ rows were counted as
+out of scope and never stored, and \nHarConflicts\ differing candidate values were
+retained as audited conflicts instead of overwriting known data. One DDBJ window in
+this cycle crossed the deep-paging wall on a bulk-modification day; the connector now
+falls back to the API's cursor pagination, which the error message itself advertises.
+
 \subsection{Non-destructive ingest with replayable payloads}\label{sec:ingest}
 Every fetched payload is stored on disk keyed by source, accession and content hash, and
 recorded as an append-only source event with its inclusion verdict. Sample attributes
@@ -329,8 +341,8 @@ Samples with coordinates & \nCoords\ (\nCoordsPct\%)\\
 Samples with a collection date & \nDated\ (\nDatedPct\%)\\
 Samples flagged marine-EEZ (approximate polygon) & \nMarine\ (\nMarinePct\%)\\
 Samples with a standardised checklist & \nChecklist\ (\nChecklistPct\%)\\
+Samples naming a library strategy (sample-level records) & \nStrategyKnown\ (\nStrategyKnownPct\%)\\
 FAIR-readiness proxy met (checklist+date+coordinates) & \nFair\ (\nFairPct\%)\\
-Largest library strategy (\nStratOneName) & \nStratOneCount\ (of \nStrategyKnown\ strategy-known)\\
 Pathogen-checklist samples & \nPathogen\\
 \quad via national-list institutions & \nPathogenNational\ (\nPathogenNationalPct\%)\\
 \quad via other/unmatched submitters & \nPathogenOther\\
@@ -392,19 +404,15 @@ the list under a name variant --- both are metadata findings, not rankings error
 matches the active country's institution list. Being a top submitter is not itself a
 claim that an institution is national.}\label{fig:institutions}\end{figure}
 
-\subsection{Library strategies and content}\label{sec:strategies}
-Among the \nStrategyKnown\ public samples whose records name a library strategy
-(\nStrategyKnownPct\% of the public view), \nStratOneName\ is the most common
-(\nStratOneCount, \nStratOnePct\% of that subset), followed by \nStratTwoName\
-(\nStratTwoCount) (Figure~\ref{fig:strategy}). Content types, mapped from each sample's
-checklist through the versioned registry, are shown in Figure~\ref{fig:content}; the
-registry's loud queue currently holds \nUnmapped\ unmapped identifiers, so the mapping's
-coverage is itself a reported number rather than an assumption.
-
-\begin{figure}[!t]
-\centering
-\includegraphics[width=\columnwidth]{fig_strategy.png}
-\caption{Library strategy across the \nStrategyKnown\ strategy-known public samples.}\label{fig:strategy}\end{figure}
+\subsection{Content types, and the strategy gap}\label{sec:strategies}
+Content types, mapped from each sample's checklist through the versioned registry, are
+shown in Figure~\ref{fig:content}; the registry's loud queue is drained as part of each
+harvest review, so mapping coverage is a reported property rather than an assumption.
+Library strategy illustrates a different gap: only \nStrategyKnown\ public samples
+(\nStrategyKnownPct\%) name a strategy at all, because INSDC stores assay metadata on
+experiment/run objects rather than samples. The lens therefore reports strategy coverage
+as a completeness finding instead of a distribution --- assay-level harvesting is the
+roadmap stage that would make strategies a first-class dimension.
 
 \begin{figure}[!t]
 \centering
@@ -460,7 +468,11 @@ model-consistent interpretation, not a demonstrated effect.
 \subsection{Self-audit as a design requirement}
 The first generation's deepest lesson was not any single bug but the discovery method:
 every failure in Table~\ref{tab:scars} surfaced only when claims were checked against
-independent recomputation. FHRS therefore builds the cross-checks in. Aggregates must
+independent recomputation. The same discipline applied to FHRS itself during this paper's
+preparation: the full-cycle statistics exposed a derived-field variant of the
+weak-payload class --- a checklist candidate that lost its merge conflict could still
+re-bucket the sample --- fixed with regression tests and a local replay before the
+numbers reported here were generated. FHRS therefore builds the cross-checks in. Aggregates must
 equal independent SQL recomputation in CI; registry coverage is a failing test rather
 than a silent bucket; curation authority is a code enum; deployment is only from the
 main branch. A lens that cannot audit itself will eventually publish its own drift.

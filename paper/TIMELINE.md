@@ -50,3 +50,64 @@ build, PDF compile, consistency review.
 **Open.** Final snapshot date = when the full cycle completes; the seqdb reconciliation
 doc (`docs/operator/reconciliation-2026-11-30.md`) remains the reference for
 first-generation comparability claims. Scheduler to be re-enabled after the manual cycle.
+
+---
+
+## 2026-12-21 (later) — Full cycle: ENA+NCBI done; DDBJ deep-paging bug found, fixed live
+
+**Harvest ledger.** ENA full: 68 queries, 300,771 rows fetched, 116,519 cross-family
+duplicates, 178,559 unchanged payloads skipped, 5,693 new/changed events, 2,378 created,
+277 merged. NCBI full: 68 queries, 58,462 fetched, 58,151 unchanged, 311 events, 159
+created. DDBJ full crashed at 08:06 UTC on the deep-paging wall.
+
+**Bug + root cause (verified live).** `country:saudi arabia@2026-11-25..2026-11-25` — a
+single-day window with **11,735** records (>10k `page*perPage` cap; planner cannot bisect
+a single day). The API's own 400 response advertises cursor pagination. Probed live:
+`pagination.nextCursor` is an ES-style search_after token; cursor requests must carry
+ONLY `cursor` + `perPage` (filters are rejected — the token embeds the query).
+
+**Fix (commit pending merge).** `search_pages` falls back to `nextCursor` continuation
+when the next numbered page would cross the cap; cursor pages carry no page number, so
+window checkpoints stay at the window start (idempotent restart, tokens not durable).
+Two new connector tests (cursor fallback; cap-without-cursor error). Gate: 166 unit +
+property green, import contracts kept. Api image rebuilt with the fix + stats extension
++ ERC000053 registry; DDBJ full resumed in background (task bash-ugi0qgto).
+
+**Process correction.** The A-Z driver loop lacked `set -e`, so the DDBJ crash did not
+stop the run or page anyone — caught by reading the log, not by exit status. Fixed by
+inspection of every per-source report, not just the final DONE marker.
+
+**Paper.** Harvest section now carries the full-cycle ledger numbers as generated macros
+from `build/harvest-report-{ena,ncbi,ddbj}.json`; the deep-paging incident is reported in
+the harvest paragraph itself (the instrument's rough edges are content, not footnotes).
+
+---
+
+## 2026-12-21 (evening) — Full cycle complete; bucket-derivation bug found by the paper's own checks
+
+**DDBJ full finished 12:18 UTC, exit 0** (task bash-ur5qjgjf): 71 queries, 103,800
+fetched, 206,499 cross-family duplicates, 99,881 unchanged, 3,919 events, **0 new
+samples** — all DDBJ content was already canonical via the other archives (N3 dedup
+working as designed). The formerly-stuck 11,735-record single-day window completed at
+11:29 via cursor pagination.
+
+**New FHRS bug found by full-cycle statistics (self-audit, not anecdote).** After the
+DDBJ pass, metagenome dropped 12,296→10,022 and soil 1,904→584 while public volume was
+unchanged. Root cause in `ingest._bucket_checklist`: content_bucket was set from the
+INCOMING record's checklist even when that checklist lost its merge conflict — the
+weak-payload class in a derived field. Fixed (bucket now derives from the effective
+post-merge `sample.checklist_id`), regression tests incl. unmapped-incoming case; 169
+unit+property green. Commit 3ecddc1. Replay with the fixed code re-derives all buckets
+(N2 — no re-harvest needed; exactly the property the rebuild was designed for).
+
+**Strategy reality (D6).** FHRS sample-level records almost never name a library strategy
+(strategy-known = 34 of ~80k public) because INSDC stores assay metadata on
+experiment/run objects. The paper's strategy *distribution* panel is dropped; strategy
+coverage is reported as a completeness gap, with assay-level harvesting as the roadmap
+answer. This is a scope truth, not a regression — SeqHub had strategies because it
+harvested experiments.
+
+**Finish sequence.** Replay + final `fhrs-stats build` running in background
+(task bash-0ouxx7dj). Then: drain the handled ERC000053 queue row, regen
+numbers+figures, compile, verify vs live API + web app, merge to main, push, re-enable
+the scheduler.
