@@ -111,3 +111,26 @@ harvested experiments.
 (task bash-0ouxx7dj). Then: drain the handled ERC000053 queue row, regen
 numbers+figures, compile, verify vs live API + web app, merge to main, push, re-enable
 the scheduler.
+
+---
+
+## 2026-12-21 (final) — Migration complete: verified snapshot, paper compiled, API==paper
+
+**Final snapshot (2026-12-21T12:28Z).** 108,092 canonical samples: 80,575 public
+(A 78,500 / 97%, B 2,075) + 27,517 curation; 1,240 studies; 4,226 study-less (5%);
+coords 51,533 (64%); dated 74,943 (93%); marine 4,933 (6%); checklist 80,255 (99.6%);
+FAIR-ready 50,870 (63%); strategy-known 34; dedup 267,937 aliases / 981 merges over
+294,138 source events; 101,032 dropped out of scope; unmapped queue EMPTY (ERC000053
+row drained after mapping + replay).
+
+**Consistency proofs.** (i) All 108,092 samples satisfy content_bucket ==
+registry.bucket_for(checklist_id) — 0 mismatches after the fixed-code replay.
+(ii) Live `/api/v1/stats` is byte-identical to `build/numbers.json` (same built_at).
+(iii) `/api/v1/samples` serves 80,575 public hits; `/config` reports SA with en/ar
+branding; web root 200. (iv) Paper regenerated from the snapshot and compiled clean
+(8 pp, no errors, no undefined refs).
+
+**Cycle totals for the paper (generated macros).** 207 scoped queries; 463,033 rows
+fetched (ENA 300,771 + NCBI 58,462 + DDBJ 103,800); 323,018 cross-family duplicates
+skipped; 336,591 payloads confirmed unchanged by hash; 9,923 new/changed events;
+2,537 samples created; 277 merged; 9,699 conflicts kept.
