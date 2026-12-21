@@ -162,8 +162,8 @@ def test_content_bucket_follows_effective_checklist(session, geo, registry, payl
     package payloads were overwriting content_bucket even though the stored
     checklist_id stayed the stronger ENA one (found via the 2026-12-21 full cycle:
     metagenome 12,296 → 10,022 and soil 1,904 → 584 after the DDBJ pass)."""
-    from fhrs.harvest.ingest import ingest_bytes
     from fhrs.core.models import Sample
+    from fhrs.harvest.ingest import ingest_bytes
 
     first = {
         "sample_accession": "SAMEA2000001",
@@ -180,8 +180,8 @@ def test_content_bucket_follows_effective_checklist(session, geo, registry, payl
 
 
 def test_unmapped_incoming_checklist_does_not_clear_bucket(session, geo, registry, payload_root):
-    from fhrs.harvest.ingest import ingest_bytes
     from fhrs.core.models import Sample
+    from fhrs.harvest.ingest import ingest_bytes
 
     first = {"sample_accession": "SAMEA2000002", "country": "Saudi Arabia", "checklist": "ERC000047"}
     second = dict(first, checklist="MADEUP.9.9")
