@@ -152,7 +152,10 @@ def harvest_ddbj(
                 date_modified_to=w.end,
                 start_page=start_page,
             ):
-                page_no = body.get("pagination", {}).get("page", start_page)
+                # Cursor continuations (deep-paging fallback) carry no page number:
+                # keep the window's start offset so a crash restarts the window from
+                # page 1 — ingest is idempotent, and cursor tokens are not durable.
+                page_no = body.get("pagination", {}).get("page")
                 for item in body.get("items", []):
                     p = sample_payload(item)
                     if p is None:
@@ -187,7 +190,7 @@ def harvest_ddbj(
                         break
                 if stop:
                     break
-                state.offset = page_no + 1  # next page to fetch
+                state.offset = (page_no + 1) if page_no is not None else start_page  # next page to fetch
                 state.status = "running"
                 session.commit()  # page checkpoint: crash-safe resume
             if stop:

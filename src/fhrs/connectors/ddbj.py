@@ -192,6 +192,17 @@ class DdbjClient:
         body = self.search(entry_type, per_page=1, **kw)
         return int(body.get("pagination", {}).get("total", 0))
 
+    def search_cursor(self, entry_type: str, *, cursor: str, per_page: int = PAGE_SIZE) -> dict[str, Any]:
+        """Cursor continuation past the deep-paging wall. The token embeds the
+        original query, so the API forbids every parameter except ``perPage``
+        (verified live 2026-12-21)."""
+        return json.loads(
+            self._get(
+                f"/entries/{entry_type}/",
+                {"cursor": cursor, "perPage": str(max(1, min(per_page, MAX_PER_PAGE)))},
+            )
+        )
+
     def search_pages(
         self,
         entry_type: str,
@@ -202,13 +213,19 @@ class DdbjClient:
         **kw: Any,
     ) -> Iterator[dict[str, Any]]:
         """Yield pages (parsed bodies), advancing the 1-indexed ``page``. Stops when
-        ``pagination.hasNext`` is false, on an empty page, or at ``max_pages``."""
+        ``pagination.hasNext`` is false, on an empty page, or at ``max_pages``.
+        When the next numbered page would cross the deep-paging wall, continues with
+        the response's ``nextCursor`` instead (cursor bodies carry no ``page``)."""
         if per_page <= 0:
             raise ValueError(f"search_pages per_page must be positive, got {per_page}")
         page = start_page
         pages = 0
+        cursor: str | None = None
         while True:
-            body = self.search(entry_type, page=page, per_page=per_page, **kw)
+            if cursor is not None:
+                body = self.search_cursor(entry_type, cursor=cursor, per_page=per_page)
+            else:
+                body = self.search(entry_type, page=page, per_page=per_page, **kw)
             if not body.get("items"):
                 return
             yield body
@@ -216,5 +233,12 @@ class DdbjClient:
             pages += 1
             if max_pages and pages >= max_pages:
                 return
-            if not body.get("pagination", {}).get("hasNext", False):
+            pagination = body.get("pagination", {})
+            if not pagination.get("hasNext", False):
                 return
+            if cursor is None and page * per_page > DEEP_PAGE_CAP:
+                cursor = pagination.get("nextCursor")
+                if not cursor:
+                    raise RuntimeError(
+                        "DDBJ deep-paging cap reached and the response offered no nextCursor"
+                    )
