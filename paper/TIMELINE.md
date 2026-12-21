@@ -134,3 +134,25 @@ branding; web root 200. (iv) Paper regenerated from the snapshot and compiled cl
 fetched (ENA 300,771 + NCBI 58,462 + DDBJ 103,800); 323,018 cross-family duplicates
 skipped; 336,591 payloads confirmed unchanged by hash; 9,923 new/changed events;
 2,537 samples created; 277 merged; 9,699 conflicts kept.
+
+---
+
+## 2026-12-21 (close) — Merged, pushed, deployed from main; scheduler back on weekly
+
+**Shipped.** `feat/fhrs-paper` → squash-merged to `main` as **402e1a1**, pushed to
+github.com/alarawms/fhrs (PR #7 closed with provenance comment; CI green on both jobs
+after two fixes: ruff import order + integration corpus-count drift, verified locally
+first — 169 unit/property + 2 integration).
+
+**Deploy (N7).** api + scheduler rebuilt from `main`; running image IDs recorded:
+api `sha256:1b265d10a77c…`, scheduler `sha256:2d9d048e9a4a…`. The scheduler's boot
+incremental (ENA: 2,468 fetched, 59 events) left the verified snapshot untouched;
+weekly cadence (168 h) resumes from here. The user reviews the web app at
+http://localhost:8081/ — UI 200, /config = SA (en/ar), /api/v1/samples = 80,575 public,
+/api/v1/stats byte-identical to the paper's numbers.
+
+**Where things live.** Paper + generator + timeline: `fhrs/paper/` on main. Runtime
+artifacts (numbers.json, harvest reports, logs): `build/` (gitignored by design;
+numbers.tex + figures are the versioned generated forms). First-generation (SeqHub)
+reference: seqdb repo, local branch feat/insdc-crosswalk at c4373e2 — still unpublished
+(owner decision).
