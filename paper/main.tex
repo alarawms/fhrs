@@ -1,0 +1,550 @@
+%%
+%% A national lens on public genomics — FHRS edition (2026-12)
+%% Migrated from the SeqHub V2 manuscript (seqdb repo, paper/v2). All mechanism claims
+%% verified against FHRS source code; all numbers generated from build/numbers.json
+%% (the N6 stats snapshot) by paper/regen.py — no hand-written aggregates.
+%%
+\documentclass[unnumsec,webpdf,contemporary,large]{oup-authoring-template}%
+
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\journaltitle{Journal Title Here}
+\DOI{DOI added during production}
+\copyrightyear{2026}
+\pubyear{2026}
+\vol{XX}
+\issue{x}
+\access{Published: Date added during production}
+\appnotes{Paper}
+
+\firstpage{1}
+
+\title[A national lens on public genomics]{A national lens on public genomics: FHRS, a country-configurable view over public sequence archives when metadata is scarce}
+
+% TODO(author): confirm full author list, order, affiliations, ORCIDs — currently single-author stub
+\author[1,$\ast$]{M.~S.~Alarawi}
+
+\address[1]{\orgdiv{TODO}, \orgname{TODO}, \orgaddress{\street{TODO}, \postcode{TODO}, \state{TODO}, \country{Saudi Arabia}}}
+
+\corresp[$\ast$]{Corresponding author. \href{email:TODO}{TODO}}
+
+\received{Date}{0}{Year}
+\revised{Date}{0}{Year}
+\accepted{Date}{0}{Year}
+
+\abstract{
+Public sequence archives are organised around submitting projects rather than places,
+and the geographic metadata they carry is sparse and inconsistently structured; as a
+result, even a question as concrete as ``what public genomic data exists from Saudi
+Arabia?'' cannot be answered reliably by filtering on a country field. We argue that
+such questions call for purpose-built lenses: maintained, country-scoped views
+constructed as infrastructure rather than issued as queries. We present FHRS, a
+second-generation lens whose design invariants were each derived from a measured
+production failure of a first-generation deployment: non-destructive ingest with full
+payload retention, canonical cross-archive identity resolution before visibility,
+evidence-tiered inclusion, code-enforced curation authority, and a single generated
+read model for every reported number. The country is a configuration switch, not code.
+On a full three-archive re-harvest of \nSnapshotDate, the Saudi Arabian lens holds
+\nPublic\ public samples across \nStudies\ studies, \nTierAPct\% of them admitted on
+explicit country or gazetteer evidence; the inferred remainder (\nCuration\ samples) is
+held in a non-public curation queue. The lens quantifies the reuse gap rather than
+hiding it: \nFairPct\% of public samples carry the checklist, collection-date and
+coordinate metadata needed for reuse, and submission is concentrated in a small number
+of institutions. By making a scarce-metadata landscape measurable --- including the
+instrument's own failure modes, which the first generation measured and the second was
+built to exclude --- the lens reframes national genomics data strategy from acquisition
+towards targeted curation.
+}
+
+\keywords{genomic data landscape, data portal, metadata curation, FAIR data, data infrastructure, Saudi Arabia}
+
+\keywords[Abbreviations]{DDBJ, DNA Data Bank of Japan; DOI, digital object identifier; ENA, European Nucleotide Archive; EEZ, exclusive economic zone; FAIR, Findable, Accessible, Interoperable, Reusable; GAZ, Gazetteer ontology; INSDC, International Nucleotide Sequence Database Collaboration; LLM, large language model; MIxS, minimum information about any (x) sequence; NCBI, National Center for Biotechnology Information; ROR, Research Organization Registry}
+
+\boxedtext{Key Messages}{
+\begin{itemize}
+\item National genomic landscapes are hard to see inside global archives; a purpose-built, country-scoped lens makes one measurable.
+\item A production lens fails in predictable ways; we turned each measured failure of a first-generation deployment into a tested, non-negotiable design invariant of its successor.
+\item In FHRS the country is data, not code: the same machinery instantiates a lens for any country with zero code changes.
+\end{itemize}}
+
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+
+The public nucleotide sequence archives coordinated by the International Nucleotide
+Sequence Database Collaboration (INSDC) have grown into one of the largest open data
+resources in the life sciences \citep{karschmizrachi2024insdc}. They are organised around
+submitting projects and accessioned objects --- studies, samples, experiments, runs ---
+and their search interfaces reflect that organisation. A researcher, funder, or ministry
+asking a geographically framed question (``what genomic data has been produced from Saudi
+Arabia, by whom, about what?'') will find that the archives can answer it only partially.
+The reason is not a lack of data but a lack of reliable place metadata: geographic fields
+are free text, sparsely populated, and inconsistently structured, and community standards
+such as MIxS \citep{yilmaz2011mixs} have improved matters only where submitters adopt
+them. National genomics programmes, pathogen surveillance networks, and marine
+biodiversity efforts in the region
+\citep{kulmanov2024ksa,kulmanov2025pangenome,alarawi2025mrsa,haroon2016redsea,voolstra2017coral,fiesinger2024redsea}
+make the question concrete: a country cannot take stock of data it cannot see.
+
+The FAIR principles articulate the target state for such data
+\citep{wilkinson2016fair}, but they are principles, not machinery. In our experience the
+bottleneck for a national view is not Findable or Accessible --- every public record
+already has an accession and a URL --- but the sparse, low-quality contextual metadata on
+which Interoperability and Reusability depend. When metadata is scarce, a naive country
+filter fails in both directions at once: it misses records whose country field is empty
+even though the sample was collected in the country, and it admits records merely
+submitted by an institution located there. Worse, the failure is silent: a query returns
+an answer of unknown completeness and unknown precision, with no residue indicating what
+was missed. And because the three INSDC archives mirror the same underlying submissions
+under different accessions \citep{yuan2026ena,sayers2025genbank,tanizawa2023ddbj}, a view
+that aggregates them without deduplication overcounts.
+
+This paper argues for a unit of infrastructure we call a \emph{lens}: a maintained,
+country-scoped view over the public archives, built once and kept current, in which
+membership is decided by explicit, recorded evidence rather than by any single metadata
+field. We previously operated a first-generation lens for Saudi Arabia (SeqHub) that
+included LLM-assisted curation at scale; that deployment is the source of the failure
+evidence reported here, not the system this paper presents. What we present is FHRS,
+the second-generation implementation, in which each observed failure became a tested
+design invariant (Section~\ref{sec:scars}), and in which the country itself is a
+configuration switch rather than a code assumption.
+
+Our contributions are: (i) the articulation of the lens as a design pattern for
+country-scoped views over global archives (Section~\ref{sec:lens}); (ii) a catalogue of
+the ways a production lens fails, each measured on the first-generation deployment and
+each converted into a non-negotiable, test-enforced invariant of FHRS
+(Section~\ref{sec:scars}); (iii) the FHRS construction --- scoped harvest, evidence
+tiers, canonical identity, code-guarded curation, and a single generated read model
+--- with the country parameterised entirely by data (Section~\ref{sec:construction});
+and (iv) a quantified characterisation of Saudi Arabia's public genomic landscape from
+a full three-archive re-harvest on \nSnapshotDate\ (Section~\ref{sec:landscape}).
+
+\section{The lens: design principles for country-scoped views}\label{sec:lens}
+
+We define a \emph{lens} as a maintained, queryable view over one or more archives whose
+membership criterion is a scope (here, a country) and whose members carry the evidence on
+which they were admitted. Four principles shape the design; each responds to a specific
+way in which scarce metadata breaks simpler approaches.
+
+\subsection{Scoped discovery}\label{sec:lens-discovery}
+Harvest the scope, do not filter for it. Exhaustively downloading an archive to filter it
+locally is wasteful and, worse, leaves coverage unmeasurable: there is no denominator
+against which to check completeness. A lens instead pushes the scope into the sources'
+own query languages, through several complementary families --- explicit country values,
+a geographic bounding region, and known institution names --- because no single family is
+complete under scarce metadata. Complementarity is the point: country queries find
+well-annotated records, geometry catches records with coordinates but no country, and
+institution queries catch records identifiable only by who submitted them.
+
+\subsection{Evidence-tiered membership}\label{sec:lens-tiers}
+Under scarce metadata, any binary include/exclude rule is forced to choose between leaking
+(false inclusions) and losing (false exclusions). A lens refuses the choice: it assigns
+each candidate to an evidence tier. Explicit evidence (a recognised country value, a
+gazetteer term within the country's subtree) admits a record to the public tier; location
+evidence (coordinates falling within the country's territory) admits to a second public
+tier; inferred evidence (a listed national institution in the submitter fields, with no
+geographic support) holds the record in a non-public curation tier; everything else is
+counted and dropped. Every kept record stores its evidence trail, so the composition of
+the public view is auditable and the size of the inferred residue --- the curation
+workload --- is always known.
+
+\subsection{One physical sample, one record}\label{sec:lens-dedup}
+The INSDC archives mirror each other's submissions, so a sample is routinely visible at
+two or three archives under different accessions (\texttt{SAMEA} at ENA, \texttt{SAMN} at
+NCBI, \texttt{SAMD} at DDBJ, with zero-padding drift observed in the wild). A lens that
+keys records per source accession double-counts exactly the content that is mirrored most.
+The lens therefore resolves identity \emph{before} a record becomes visible: every
+accession that has ever referred to a sample is stored as an alias of one canonical
+record, and every merge is itself a queryable event. Numbers computed over the lens are
+then counts of physical samples, not of archive sightings.
+
+\subsection{Deterministic-first curation with code-guarded agency}\label{sec:lens-curation}
+Scarce metadata does not repair itself, and manual curation does not scale to tens of
+thousands of records. The lens therefore treats curation as part of the view's
+maintenance. Deterministic machinery (reference lists, ontologies, normalisation) runs
+first, because it is cheap, reproducible, and its errors are systematic rather than
+idiosyncratic. Where automated or agentic actors participate, their authority is a
+property of code, not of instructions: the set of actions any actor may take is an
+enumerated, guarded policy, and a proposal that violates a guard is rejected regardless
+of how confidently it was produced. Raw harvested records are never destructively
+overwritten; corrections accumulate with provenance.
+
+\section{From production scars to invariants}\label{sec:scars}
+
+The first-generation lens operated in production for months, harvesting the three INSDC
+archives nightly and curating the catalogue with deterministic rules and LLM agents.
+Preparing a quantitative account of that system under a verify-everything rule --- every
+claim checked against source code and the live database, never against documentation ---
+exposed failures that routine operation had not. We list the load-bearing ones because
+each is now an enforced invariant of FHRS (Table~\ref{tab:scars}); this mapping, not any
+single feature, is the second generation's reason to exist.
+
+\begin{table}[!t]
+\caption{Measured first-generation failures and the FHRS invariant each one produced.
+The invariants are enforced in code and continuous-integration tests, not conventions.\label{tab:scars}}
+\begin{tabular}{@{}p{0.56\columnwidth}p{0.36\columnwidth}@{}}
+\toprule
+Production failure (measured) & FHRS invariant\\
+\midrule
+Re-ingest from weaker payloads silently erased typed coordinates: coverage fell from 53\% to 3\% of public samples before anyone noticed & N1: null never overwrites a known value; per-key merge with history, property-tested\\
+A coordinate-parser fix required re-harvesting two archives to backfill 32k records & N2: every payload stored; parser fixes are local replays\\
+Late deduplication left the most-mirrored assay at nearly twice its true size in published snapshots & N3: identity resolution before visibility; canonical-only counts\\
+22k synthetic per-sample placeholder studies leaked into statistics and APIs & N4: study-less means \texttt{study\_id IS NULL}; sentinel objects forbidden\\
+New checklist naming conventions were silently bucketed ``other'' for months (99\% of one dashboard) & N5: checklist registry is versioned data; unmapped ids enter a loud queue\\
+The statistics endpoint and the public search view counted the same corpus differently (64,913 vs 60,938) & N6: one generated read model; independent-recomputation test\\
+An auto-approver agent's action restrictions lived only in its prompt & N8: curation actions are a code enum with guard predicates\\
+The running harvester was built from an unmerged branch; production behaviour had no single answer & N7: trunk-based development; deploy only from main\\
+A full disk flipped the search index read-only and took the API down & N9: disk watermarks, startup validation, no image rebuilds for ad-hoc ops\\
+\botrule
+\end{tabular}
+\end{table}
+
+Two of these deserve emphasis because they are easy to miss in any similar system. The
+coordinate erasure was \emph{invisible from inside}: each individual ingest was correct
+by its own lights, and only a time series of coverage revealed the loss. The divergence
+between the statistics endpoint and the public search view matters for a different
+reason: a lens whose own aggregates disagree cannot audit itself, and self-audit is the
+instrument's core promise. FHRS therefore treats number generation as part of the read
+path (Section~\ref{sec:stats}), not as reporting glue added later.
+
+\section{Constructing the lens in FHRS}\label{sec:construction}
+
+FHRS is a single Python distribution with enforced import boundaries: pure rules at the
+bottom, then core configuration and models, connectors, harvest, statistics, curation,
+and the API at the top. PostgreSQL is the system of record. The web application and all
+reporting consume the same statistics snapshot. This section describes the mechanisms as
+verified in the source code.
+
+\subsection{The country is a switch}\label{sec:country}
+A single environment variable (\texttt{FHRS\_COUNTRY\_CODE}) selects a country profile.
+Everything country-specific --- country aliases and their spelling variants, the national
+institution list with aliases and ROR identifiers, the Gazetteer (GAZ) subtree rooted at
+the country's term \citep{gaz2026resource}, land and exclusive-economic-zone polygons,
+checklist-to-content mappings, branding and languages --- lives in per-country data
+files, never in Python. An acceptance test boots the whole application against a second,
+minimal country profile (a fictional ``Zedland'') and asserts that configuration and
+classification follow it with zero code changes. Transferability is therefore not a
+design aspiration but a tested property; what is \emph{not} measured yet is the human
+cost of authoring a good country profile (Section~\ref{sec:limitations}).
+
+\subsection{Scoped harvest from public archives}\label{sec:harvest}
+Connectors for the three INSDC archives (ENA \citep{yuan2026ena}, NCBI
+\citep{sayers2025genbank}, DDBJ \citep{tanizawa2023ddbj}) feed one pipeline: store the
+raw payload, append a source event, normalise, classify, resolve identity, merge. All
+discovery is scoped at query time using the active profile's country aliases, a
+geographic bounding query, and institution queries; no connector downloads an archive
+wholesale. Each archive's quirks are handled where they occur. ENA's portal no longer
+supports offset pagination, so each query's full result set is fetched once and ingested
+in client-side windows with per-query cursor checkpoints. NCBI's date filters do not
+constrain the discovery terms (verified live by the predecessor system), so every NCBI
+run is effectively a full rediscovery whose correctness rests on idempotent,
+payload-hash-keyed ingest rather than on incrementality. DDBJ exposes a real
+modification-date filter but caps deep paging at 10,000 records, so its discovery is
+sliced into date windows planned against live per-window counts, with per-window
+checkpoints for crash resume. A scheduler runs the cycle weekly; each source run ends
+by rebuilding the statistics snapshot.
+
+\subsection{Non-destructive ingest with replayable payloads}\label{sec:ingest}
+Every fetched payload is stored on disk keyed by source, accession and content hash, and
+recorded as an append-only source event with its inclusion verdict. Sample attributes
+merge per key: a null or empty incoming value never overwrites a known one, and every
+fill or displaced conflicting candidate is written to an attribute-history table whose
+action vocabulary (\texttt{filled}, \texttt{conflict\_kept}) cannot express erasure.
+The consequence is operational as much as ethical: any parser improvement is a local
+\emph{replay} over stored payloads in original fetch order, which can only fill
+previously missing values --- never a re-harvest of an external archive.
+
+\subsection{Evidence-tiered inclusion}\label{sec:tiers}
+Inclusion is a pure function over source fields (country, location string, coordinates,
+gazetteer term, submitter centre name, study text) and the country's immutable geographic
+context. A country value that normalises to the active country, or a GAZ term within its
+subtree, admits to Tier A. Any other non-missing country value --- after excluding a
+nine-value sentinel set such as ``not collected'' and ``not applicable'' --- blocks
+promotion outright: an explicit foreign-country claim is treated as a data conflict, not
+as supporting evidence, even when coordinates fall inside the country. Otherwise parsed
+coordinates (decimal, degrees-minutes-seconds, or hemisphere-suffixed forms, range-checked
+and with the (0,0) ``null island'' rejected) are tested against the land-plus-territorial-waters
+and approximate-EEZ polygons, admitting to Tier B and flagging marine origin. Failing all
+geographic evidence, a listed national institution in the submitter fields yields Tier C
+with \texttt{needs\_geo\_curation} set; short acronyms require whole-word matches, and
+ambiguous acronyms are demoted to hint-only evidence. Tier C records are never public.
+Each kept record persists its tier and a structured evidence trail.
+
+\subsection{Canonical identity resolution}\label{sec:dedup}
+Cross-archive identity resolves on the shared INSDC numeric accession, prefix- and
+zero-padding-normalised (\texttt{SAMN03995865} at NCBI and \texttt{SAMEA3995865} at ENA
+are one physical sample). Every accession ever seen for a sample is retained in an alias
+table with its source; merges are recorded as events with reasons and remain queryable.
+All statistics count canonical records only, so mirrored content is counted once by
+construction (Section~\ref{sec:landscape}).
+
+\subsection{Curation as an enumerated, guarded policy}\label{sec:curation}
+FHRS reduces curation authority to a closed set of five actions --- approve a Tier-C
+sample's geo inclusion, reject it as out of scope, flag any sample for review, hide, and
+unhide --- each with code guard predicates over the target's state and the actor's kind.
+Approving geo inclusion is possible only for curation-tier samples carrying institution
+evidence; hiding and unhiding are human-only; flagging is always safe. The same
+validation runs for human and machine actors: an LLM proposer, when one is attached
+(Stage~3 of the project roadmap), will have exactly the authority the policy grants and
+nothing more, because prompt text is not treated as a safety boundary. Every action is
+persisted as a curation event with actor and rationale. This is the direct repair of the
+first generation's prompt-level auto-approver restriction (Table~\ref{tab:scars}).
+
+\subsection{One read model for every number}\label{sec:stats}
+All aggregates are computed once, by the statistics builder, into a snapshot table and a
+\texttt{numbers.json} artifact: volumes and tiers, content types, coordinate/date/marine
+coverage, a FAIR-readiness proxy, library-strategy distribution, top submitters with
+national-origin flags, pathogen-submission origin, deduplication counters, and
+first-seen growth. The API, web UI, figures and this paper all read that artifact; a
+test recomputes the same quantities with independent SQL and requires equality. Numbers
+in this paper are generated from the snapshot by script, never transcribed by hand ---
+the invariant whose absence cost the first generation a paper rewrite.
+
+\section{The Saudi landscape through FHRS}\label{sec:landscape}
+
+This section reports the public view after the full three-archive re-harvest of
+\nSnapshotDate\ (Table~\ref{tab:landscape}). ``Public'' means Tier A/B canonical samples;
+the curation queue (\nCuration\ Tier-C samples) is excluded throughout, and denominators
+are stated with each figure. FHRS is a sample-level lens: it does not yet harvest
+experiment/run objects, so no file-size or run-count claims are made, and studies carry
+no DOI tracking at this stage (Section~\ref{sec:limitations}).
+
+\begin{table}[!t]
+\caption{Saudi Arabia public genomic landscape through FHRS (full three-archive
+re-harvest, \nSnapshotDate). All values generated from the statistics snapshot.\label{tab:landscape}}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Metric & Value\\
+\midrule
+Public samples (canonical, deduplicated) & \nPublic\\
+Tier A (explicit country/gazetteer evidence) & \nTierA\ (\nTierAPct\%)\\
+Tier B (coordinate evidence) & \nTierB\\
+Curation queue (Tier C, non-public) & \nCuration\\
+Studies & \nStudies\\
+Samples with no study of their own & \nStudyLess\ (\nStudyLessPct\%)\\
+Samples with coordinates & \nCoords\ (\nCoordsPct\%)\\
+Samples with a collection date & \nDated\ (\nDatedPct\%)\\
+Samples flagged marine-EEZ (approximate polygon) & \nMarine\ (\nMarinePct\%)\\
+Samples with a standardised checklist & \nChecklist\ (\nChecklistPct\%)\\
+FAIR-readiness proxy met (checklist+date+coordinates) & \nFair\ (\nFairPct\%)\\
+Largest library strategy (\nStratOneName) & \nStratOneCount\ (of \nStrategyKnown\ strategy-known)\\
+Pathogen-checklist samples & \nPathogen\\
+\quad via national-list institutions & \nPathogenNational\ (\nPathogenNationalPct\%)\\
+\quad via other/unmatched submitters & \nPathogenOther\\
+Archive sightings folded into canonical samples & \nAliases\ aliases, \nMerges\ merges\\
+Unmapped checklist identifiers (loud queue) & \nUnmapped\\
+\botrule
+\end{tabular}
+\begin{tablenotes}
+\item The FAIR-readiness proxy is a working measure, not a formal FAIR assessment: it
+counts samples carrying a standardised checklist, a collection date and coordinates.
+First-generation landscape figures are not directly comparable: that catalogue used
+per-source keys before canonical deduplication and a different public-view definition
+(see Section~\ref{sec:discussion}).
+\end{tablenotes}
+\end{table}
+
+\subsection{Volume, tiers and catalogue growth}\label{sec:volume}
+The public view holds \nPublic\ samples across \nStudies\ studies; \nStudyLess\ samples
+(\nStudyLessPct\%) have no study of their own and are represented as such
+(\texttt{study\_id IS NULL}), not parked under synthetic placeholder studies. \nTierA\
+samples (\nTierAPct\%) entered on explicit country or gazetteer evidence and \nTierB\ on
+coordinate evidence (Figure~\ref{fig:volume}): the public footprint rests almost entirely
+on unambiguous membership evidence, with the inferred residue held visibly out of public
+view as a bounded curation workload of \nCuration\ samples. Deduplication is visible in
+the ledger: \nAliases\ accessions are folded into canonical samples through \nMerges\
+recorded merges, out of \nSourceEvents\ stored source events. Catalogue growth by
+first-seen month reaches back to \nGrowthFirst\ (Figure~\ref{fig:growth}); this is the
+local catalogue's clock, not the archives' submission history, which FHRS does not yet
+track per record.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_volume_tier.png}
+\caption{Public vs curation-tier canonical samples, and evidence-tier composition;
+\nTierAPct\% of public samples carry Tier A explicit-evidence membership. Full
+re-harvest, \nSnapshotDate.}\label{fig:volume}\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_growth.png}
+\caption{Cumulative public samples by first-seen month in the lens (local catalogue
+clock), \nGrowthFirst\ to \nGrowthLast. Not a submission-history series.}\label{fig:growth}\end{figure}
+
+\subsection{Institutions and concentration}\label{sec:institutions}
+Submission is concentrated. The largest national-list submitter (\nTopNationalName)
+accounts for \nTopNationalCount\ public samples (\nTopNationalPct\% of the public view);
+across all national-list institutions the share is \nNationalPublic\ samples
+(\nNationalPublicPct\%) (Figure~\ref{fig:institutions}). Origin labels are computed with
+the same country-profile institution matcher used for Tier-C evidence, so the ranking
+and the inclusion logic can never drift apart. Two first-generation observations still
+apply as warnings to any such ranking: one organisation can appear under several raw
+names until curation merges them, and a genuinely national institution can fail to match
+the list under a name variant --- both are metadata findings, not rankings errors.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_institutions.png}
+\caption{Top submitting centre names in the public view, split by whether the submitter
+matches the active country's institution list. Being a top submitter is not itself a
+claim that an institution is national.}\label{fig:institutions}\end{figure}
+
+\subsection{Library strategies and content}\label{sec:strategies}
+Among the \nStrategyKnown\ public samples whose records name a library strategy
+(\nStrategyKnownPct\% of the public view), \nStratOneName\ is the most common
+(\nStratOneCount, \nStratOnePct\% of that subset), followed by \nStratTwoName\
+(\nStratTwoCount) (Figure~\ref{fig:strategy}). Content types, mapped from each sample's
+checklist through the versioned registry, are shown in Figure~\ref{fig:content}; the
+registry's loud queue currently holds \nUnmapped\ unmapped identifiers, so the mapping's
+coverage is itself a reported number rather than an assumption.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_strategy.png}
+\caption{Library strategy across the \nStrategyKnown\ strategy-known public samples.}\label{fig:strategy}\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_content.png}
+\caption{Public samples by content type, mapped from checklist identifiers through the
+versioned registry.}\label{fig:content}\end{figure}
+
+\subsection{Metadata completeness and FAIR readiness}\label{sec:fair}
+Completeness of reuse-critical fields remains the landscape's weakest dimension
+(Figure~\ref{fig:completeness}). Our working proxy counts a sample as reuse-ready when it
+carries a standardised checklist, a collection date and coordinates: \nFair\ of \nPublic\
+public samples (\nFairPct\%) qualify, against \nChecklistPct\% checklist,
+\nDatedPct\% date and \nCoordsPct\% coordinate coverage individually. We state the
+proxy's construction plainly because its purpose is to size a curation workload, not to
+grade submitters \citep{wilkinson2016fair}.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_completeness.png}
+\caption{Metadata completeness across the public view: shares of samples carrying a
+standardised checklist, a collection date, coordinates, and all three (FAIR-ready proxy).}\label{fig:completeness}\end{figure}
+
+\subsection{Pathogen genomics}\label{sec:pathogen}
+Of \nPathogen\ samples submitted under pathogen checklists, \nPathogenNational\
+(\nPathogenNationalPct\%) came through national-list institutions and \nPathogenOther\
+through other or unmatched submitters (Figure~\ref{fig:pathogen}); the largest single
+national contributor is \nPathTopName\ (\nPathTopCount). Within the limits of a single
+catalogue, this indicates where the country's pathogen-genomics submission infrastructure
+sits --- the lens observes submitted records, not sequencing activity itself.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_pathogen.png}
+\caption{Pathogen-checklist samples by contributor origin (national institution list vs
+other/unmatched submitters).}\label{fig:pathogen}\end{figure}
+
+\section{Discussion}\label{sec:discussion}
+
+\subsection{The gap is the finding}
+The landscape the lens reveals would be difficult to obtain any other way, not because
+the records are hidden but because the evidence about them is scattered, sparse, and
+silent about its own absence. Once a view with explicit evidence tiers exists, the most
+valuable numbers it produces are arguably the gap numbers: the \nCuration-sample
+inferred residue awaiting review, the shares of samples missing reuse-critical metadata,
+the submitters unseen by the national list. Each is simultaneously a description of the
+present and a work order --- enumerable, assignable, and measurable in the same view.
+This is the sense in which a lens converts a data-acquisition framing (``the country
+needs more genomics data'') into a curation framing (``the country has a specific,
+bounded metadata backlog''). Whether this reframing changes outcomes at national scale
+remains a claim we can only support with backlog-resolution dynamics; we present it as a
+model-consistent interpretation, not a demonstrated effect.
+
+\subsection{Self-audit as a design requirement}
+The first generation's deepest lesson was not any single bug but the discovery method:
+every failure in Table~\ref{tab:scars} surfaced only when claims were checked against
+independent recomputation. FHRS therefore builds the cross-checks in. Aggregates must
+equal independent SQL recomputation in CI; registry coverage is a failing test rather
+than a silent bucket; curation authority is a code enum; deployment is only from the
+main branch. A lens that cannot audit itself will eventually publish its own drift.
+
+\subsection{Comparability with the first-generation catalogue}
+The first-generation public catalogue reported 61,010 public samples on 10 November 2026;
+FHRS reports \nPublic\ on \nSnapshotDate. The difference is not archive growth alone:
+FHRS discovery runs the full country-alias set plus institution queries as a union
+across all three archives from day one, identity resolution and the public-view
+definition differ, and the first system's historical counts partly predate canonical
+deduplication. We therefore do not present the two catalogues as a time series; the
+reconciliation of record is kept with the project's operations documentation.
+
+\subsection{Why lenses, and when}
+A lens is warranted when three conditions coincide: a scope that matters to someone (a
+country, a region, a theme), source metadata too scarce for a naive filter to be
+trustworthy, and enough volume that manual curation cannot close the gap. FHRS removes
+the pattern's main transferability caveat: the country is data. What remains empirical is
+the cost of authoring and maintaining a country profile --- alias lists, institution
+lists, gazetteer subtree, polygons --- which is real curatorial work even though it
+requires no code.
+
+\subsection{Limitations}\label{sec:limitations}
+Several limitations bound the claims. First, coverage: records about Saudi samples that
+carry none of the discovery signals (country aliases, coordinates in the bounding region,
+listed institutions) are invisible to the harvest, and the institution list cannot be
+complete. Second, the EEZ polygon is an approximation, not an official boundary, and
+bounding-box discovery followed by polygon classification inherits the approximations of
+both. Third, the FAIR-readiness proxy measures three schema fields, not FAIRness. Fourth,
+FHRS is currently a sample-level lens: experiment/run objects, per-record archive
+submission dates, and DOI tracking (including minting DOIs for snapshots) are roadmap
+stages, so no run-count, file-size, submission-history or DOI-coverage claims are made
+here. Fifth, LLM-assisted curation is designed-for but not deployed in this system: the
+code-guarded policy is in place and tested, while agent proposers and the operational
+evidence for their accuracy belong to the first-generation deployment. Finally, the
+landscape describes a dated snapshot of a continuously updated catalogue; weekly cycles
+will shift the figures.
+
+\subsection{Related and future work}
+The lens complements rather than competes with the global archives
+\citep{karschmizrachi2024insdc,yuan2026ena,sayers2025genbank,tanizawa2023ddbj} and with
+standards efforts (MIxS \citep{yilmaz2011mixs}, Bioschemas \citep{beard2016bioschemas},
+the environment and gazetteer ontologies \citep{buttigieg2013envo,gaz2026resource}).
+Recent work on LLM-assisted metadata curation
+\citep{tinn2025premeta,caufield2024spires,riquelme2025csbj,sundaram2024metadata,wood2026bitl,li2025haicoga,gridach2025agentic,zhang2024scientific}
+shows both the promise and the failure modes of agentic curation; FHRS's contribution to
+that line is the position that an agent's authority must be an enumerated, code-guarded
+policy, so that attaching a model cannot widen what the system is allowed to do. The most
+leveraged next steps are the search read path with degraded operation as a tested state,
+LLM geo-assist behind the policy guards with accuracy measured against a curated gold
+set, assay-level harvesting, and DOI minting for the catalogue and its snapshots.
+
+\section{Conclusion}\label{sec:conclusion}
+A country cannot take stock of genomic data it cannot see, and global archives --- built
+around submitters, not places --- do not make national landscapes visible on their own,
+especially where metadata is scarce. FHRS makes Saudi Arabia's public genomic landscape
+measurable: \nPublic\ public samples with explicit evidence trails, their concentration,
+their methods, and --- most usefully --- their gaps. Just as important, the instrument's
+own failure modes are designed out as tested invariants rather than documented as
+cautions, and the country itself is a configuration switch. Both claims --- that the gaps
+are bounded and that the pattern transfers --- are now testable by construction.
+
+\section{Conflicts of interest}
+The authors declare that they have no competing interests.
+
+\section{Funding}
+% TODO: confirm funding statement
+[Funding statement to be confirmed.]
+
+\section{Data availability}
+The FHRS software is available at \url{https://github.com/alarawms/fhrs}
+\citep{fhrs2026software}. The statistics snapshot underlying this article
+(\texttt{numbers.json}, built \nSnapshotDate) and the figure-generation script are
+versioned with the repository's \texttt{paper/} directory. A catalogue snapshot DOI is
+pending (roadmap Stage 4). The first-generation (SeqHub) system is described here only
+as the source of production-failure evidence.
+
+\section{Author contributions statement}
+% TODO: expand once co-authors confirmed
+M.S.A. conceived and built the platform, performed the analysis, and wrote the manuscript.
+
+\section{Acknowledgments}
+% TODO
+
+\bibliographystyle{oup-abbrvnat}
+\bibliography{lens}
+
+\end{document}
