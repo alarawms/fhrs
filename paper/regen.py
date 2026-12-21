@@ -139,7 +139,7 @@ def emit_figures(data: dict) -> None:
     vals = [r["samples"] for r in reversed(top)]
     colors = ["#1b9e77" if r["national"] else "#d95f02" for r in reversed(top)]
     ax.barh(names, vals, color=colors)
-    ax.set_title("top submitters (green = national-institution list)")
+    ax.set_title("top submitters (green = national list)")
     save(fig, "fig_institutions.png")
 
     public = s["public"]
