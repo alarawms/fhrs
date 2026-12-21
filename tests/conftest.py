@@ -24,6 +24,7 @@ FIXTURE_ORDER = [
     ("04-ddbj-tier-c.json", "ddbj"),
     ("05-ena-unmapped-checklist.json", "ena"),
     ("06-ncbi-country-conflict.json", "ncbi"),
+    ("07-ena-tree-of-life.json", "ena"),
 ]
 
 
@@ -79,7 +80,7 @@ def _merge_reports(total: IngestReport, report: IngestReport) -> IngestReport:
 
 @pytest.fixture()
 def corpus(session, geo, registry, payload_root) -> IngestReport:
-    """The six-payload corpus ingested in order with deterministic fetch times."""
+    """The seven-payload corpus ingested in order with deterministic fetch times."""
     base = datetime(2026, 1, 1, tzinfo=UTC)
     total = IngestReport()
     for i, (name, source) in enumerate(FIXTURE_ORDER):

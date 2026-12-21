@@ -22,14 +22,14 @@ def _sample(session, accession):
 
 def test_corpus_counts(corpus, session):
     report = corpus
-    assert report.events == 6
-    assert report.samples_created == 4
+    assert report.events == 7
+    assert report.samples_created == 5
     # fixture 03 contributes two previously-unseen aliases (the canonical SAMEA form
     # of its SAMN primary, plus the native SAMN string) — one merge event each
     assert report.samples_merged == 2
     assert report.dropped_out_of_scope == 1
     assert report.unmapped_checklists == ["MADEUP.9.9"]
-    assert session.scalar(select(func.count()).select_from(Sample)) == 4
+    assert session.scalar(select(func.count()).select_from(Sample)) == 5
 
 
 def test_n1_weak_payload_never_erases(session, corpus):
@@ -71,7 +71,7 @@ def test_n3_identity_resolved_before_visibility(session, corpus):
     )
     assert merged == {"SAMN2220001", "SAMEA2220001"}
     # one canonical record — the second accession never created a twin
-    assert session.scalar(select(func.count()).select_from(Sample)) == 4
+    assert session.scalar(select(func.count()).select_from(Sample)) == 5
 
 
 def test_n4_no_sentinel_studies(session, corpus):
@@ -142,7 +142,7 @@ def test_reingest_same_payload_is_idempotent(session, corpus, geo, registry, pay
         payload_root=payload_root,
     )
     assert report.events == 0 and report.skipped_duplicates == 1
-    assert session.scalar(select(func.count()).select_from(Sample)) == 4
+    assert session.scalar(select(func.count()).select_from(Sample)) == 5
 
 
 def test_replay_does_not_double_count_unmapped(session, corpus, geo, registry, payload_root):
@@ -151,7 +151,41 @@ def test_replay_does_not_double_count_unmapped(session, corpus, geo, registry, p
 
     before = build_snapshot(session, "SA")
     report = replay(session, geo=geo, registry=registry, payload_root=payload_root)
-    assert report.events == 6
+    assert report.events == 7
     after = build_snapshot(session, "SA")
     assert after["unmapped_checklists"] == [{"checklist_id": "MADEUP.9.9", "occurrences": 1}]
     assert after["samples"] == before["samples"]
+
+
+def test_content_bucket_follows_effective_checklist(session, geo, registry, payload_root):
+    """A losing checklist candidate must not re-bucket the sample. DDBJ's generic
+    package payloads were overwriting content_bucket even though the stored
+    checklist_id stayed the stronger ENA one (found via the 2026-12-21 full cycle:
+    metagenome 12,296 → 10,022 and soil 1,904 → 584 after the DDBJ pass)."""
+    from fhrs.core.models import Sample
+    from fhrs.harvest.ingest import ingest_bytes
+
+    first = {
+        "sample_accession": "SAMEA2000001",
+        "country": "Saudi Arabia",
+        "checklist": "ERC000047",
+        "collection_date": "2024-01-01",
+    }
+    second = dict(first, checklist="Generic")  # default package, weaker evidence
+    ingest_bytes(session, __import__("json").dumps(first).encode(), "ena", geo=geo, registry=registry, payload_root=payload_root)
+    ingest_bytes(session, __import__("json").dumps(second).encode(), "ddbj", geo=geo, registry=registry, payload_root=payload_root)
+    s = session.scalar(select(Sample).where(Sample.canonical_accession == "SAMEA2000001"))
+    assert s.checklist_id == "ERC000047"  # first-writer-wins, conflict audited
+    assert s.content_bucket == "metagenome"  # NOT the losing candidate's bucket
+
+
+def test_unmapped_incoming_checklist_does_not_clear_bucket(session, geo, registry, payload_root):
+    from fhrs.core.models import Sample
+    from fhrs.harvest.ingest import ingest_bytes
+
+    first = {"sample_accession": "SAMEA2000002", "country": "Saudi Arabia", "checklist": "ERC000047"}
+    second = dict(first, checklist="MADEUP.9.9")
+    ingest_bytes(session, __import__("json").dumps(first).encode(), "ena", geo=geo, registry=registry, payload_root=payload_root)
+    ingest_bytes(session, __import__("json").dumps(second).encode(), "ddbj", geo=geo, registry=registry, payload_root=payload_root)
+    s = session.scalar(select(Sample).where(Sample.canonical_accession == "SAMEA2000002"))
+    assert s.content_bucket == "metagenome"

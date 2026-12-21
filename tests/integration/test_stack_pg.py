@@ -101,9 +101,9 @@ def test_full_pipeline_on_postgres(pg_engine, geo, registry, tmp_path):
             )
         payload = build_snapshot(session, "SA")
 
-    assert payload["samples"]["total"] == 4
-    assert payload["samples"]["public"] == 3
-    assert payload["samples"]["by_tier"] == {"A": 2, "B": 1, "C": 1}
+    assert payload["samples"]["total"] == 5
+    assert payload["samples"]["public"] == 4
+    assert payload["samples"]["by_tier"] == {"A": 3, "B": 1, "C": 1}
 
     with pg_engine.connect() as conn:
         # invariant 8: no sentinel studies; study-less is NULL only
@@ -119,6 +119,6 @@ def test_full_pipeline_on_postgres(pg_engine, geo, registry, tmp_path):
     # N2: replay over the payload store reaches the same state
     with session_scope(pg_engine) as session:
         report = replay(session, geo=geo, registry=registry, payload_root=tmp_path / "payloads")
-        assert report.events == 6
+        assert report.events == 7
         payload2 = build_snapshot(session, "SA")
         assert payload2["samples"] == payload["samples"]

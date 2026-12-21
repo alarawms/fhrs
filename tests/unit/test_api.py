@@ -58,15 +58,15 @@ def test_config_reflects_active_country(client):
 def test_stats_serves_snapshot(client):
     payload = client.get("/api/v1/stats").json()
     assert payload["country_code"] == "SA"
-    assert payload["samples"]["public"] == 3
-    assert payload["samples"]["by_tier"] == {"A": 2, "B": 1, "C": 1}
+    assert payload["samples"]["public"] == 4
+    assert payload["samples"]["by_tier"] == {"A": 3, "B": 1, "C": 1}
 
 
 def test_samples_lists_public_only(client):
     body = client.get("/api/v1/samples").json()
     accessions = {h["accession"] for h in body["hits"]}
-    assert accessions == {"SAMEA1110001", "SAMEA1110002", "SAMEA1110003"}
-    assert body["total"] == 3
+    assert accessions == {"SAMEA1110001", "SAMEA1110002", "SAMEA1110003", "SAMEA1110007"}
+    assert body["total"] == 4
     # tier C record is in curation, not public
     assert "SAMEA3330001" not in accessions  # canonical form of SAMD3330001
     study_linked = {h["accession"]: h["study_linked"] for h in body["hits"]}
