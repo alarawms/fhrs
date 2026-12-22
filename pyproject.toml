@@ -27,6 +27,7 @@ dev = [
     "ruff>=0.6",
     "import-linter>=2.0",
     "testcontainers[postgres]>=4.7",
+    "rdflib>=7.0",
 ]
 
 [project.scripts]
@@ -34,6 +35,7 @@ fhrs-harvest = "fhrs.harvest.cli:main"
 fhrs-stats = "fhrs.stats.cli:main"
 fhrs-doctor = "fhrs.core.doctor:main"
 fhrs-curate = "fhrs.curation.proposer:main"
+fhrs-rdf = "fhrs.rdf.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
