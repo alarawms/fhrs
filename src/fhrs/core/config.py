@@ -92,9 +92,10 @@ class Settings(BaseSettings):
     # LLM proposer for tier-C curation: an OpenAI-compatible chat endpoint.
     # The LLM only proposes — code guards dispose (N8). Defaults point at the
     # local vLLM; real API keys belong in .env.local (gitignored), never .env.
+    # llm_model empty = use whatever model the endpoint serves (first in /models).
     llm_base_url: str = "http://localhost:11434/v1"
     llm_api_key: str = "not-needed"
-    llm_model: str = "qwen3.8-27b"
+    llm_model: str = ""
 
     @field_validator("country_code")
     @classmethod

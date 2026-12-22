@@ -74,8 +74,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: int = Query(default=20, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> dict:
+        # Overlay semantics: original visibility public, minus samples an applied
+        # hide overlay has corrected out of the public surface. (An unhide overlay
+        # on a hidden original is a human-only edge case; full effective-state
+        # computation lands with the KG read model.)
+        hidden_overlay = (
+            select(CurationEvent.id)
+            .where(
+                CurationEvent.sample_id == Sample.id,
+                CurationEvent.status == "applied",
+                CurationEvent.action.in_(["hide", "reject"]),
+            )
+            .exists()
+        )
         with sessions() as session:
-            base = select(Sample).where(Sample.visibility == Visibility.public.value)
+            base = select(Sample).where(
+                Sample.visibility == Visibility.public.value,
+                ~hidden_overlay,
+            )
             total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
             rows = session.scalars(
                 base.order_by(Sample.canonical_accession).limit(limit).offset(offset)
@@ -103,9 +119,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         limit: int = Query(default=50, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
     ) -> dict:
-        """The curation work queue: samples awaiting a geo/institution decision."""
+        """The curation work queue: samples awaiting a geo/institution decision.
+
+        Overlay semantics: a sample is queued while its ORIGINAL visibility is
+        curation and no applied overlay event has decided it yet."""
+        applied_overlay = (
+            select(CurationEvent.id)
+            .where(
+                CurationEvent.sample_id == Sample.id,
+                CurationEvent.status == "applied",
+            )
+            .exists()
+        )
         with sessions() as session:
-            base = select(Sample).where(Sample.visibility == Visibility.curation.value)
+            base = select(Sample).where(
+                Sample.visibility == Visibility.curation.value,
+                ~applied_overlay,
+            )
             if tier:
                 base = base.where(Sample.tier == tier)
             total = session.scalar(select(func.count()).select_from(base.subquery())) or 0

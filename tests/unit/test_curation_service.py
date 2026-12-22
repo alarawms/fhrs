@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from fhrs.core.models import Sample
 from fhrs.curation.policy import ActorKind, AllowedAction
-from fhrs.curation.service import PolicyViolation, propose
+from fhrs.curation.service import PolicyViolation, effective_state, propose
 
 
 def _curation_sample(session):
@@ -27,8 +27,10 @@ def test_agent_geo_approval_follows_the_guard(session, corpus):
         rationale="institution evidence matches a national university",
     )
     assert event.status == "applied"
-    assert sample.visibility == "public"
-    assert sample.needs_geo_curation is False
+    # Overlays, not mutations: the original row is frozen; the correction lives
+    # in the event and is computed at read time.
+    assert sample.visibility == "curation"
+    assert effective_state(session, sample) == ("public", False)
 
 
 def test_agent_cannot_hide(session, corpus):

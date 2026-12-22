@@ -68,14 +68,38 @@ def parse_decision(text: str | None) -> Decision:
         )
 
 
-def chat(settings: Settings, messages: list[dict], *, timeout: float = 120.0) -> str:
+def list_models(settings: Settings) -> list[str]:
+    """Whatever models the OpenAI-compatible endpoint serves right now."""
+    resp = httpx.get(
+        settings.llm_base_url.rstrip("/") + "/models",
+        headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    return [m["id"] for m in resp.json().get("data", []) if m.get("id")]
+
+
+def resolve_model(settings: Settings) -> str:
+    """Use the configured model, or the first one the endpoint serves — the
+    proposer follows whatever model is available, it never pins one."""
+    if settings.llm_model.strip():
+        return settings.llm_model.strip()
+    models = list_models(settings)
+    if not models:
+        raise RuntimeError(f"no models served at {settings.llm_base_url}")
+    return models[0]
+
+
+def chat(
+    settings: Settings, messages: list[dict], *, model: str | None = None, timeout: float = 120.0
+) -> str:
     """One OpenAI-compatible chat completion at temperature 0."""
     url = settings.llm_base_url.rstrip("/") + "/chat/completions"
     resp = httpx.post(
         url,
         headers={"Authorization": f"Bearer {settings.llm_api_key}"},
         json={
-            "model": settings.llm_model,
+            "model": model or resolve_model(settings),
             "messages": messages,
             "temperature": 0,
             "max_tokens": 800,
@@ -129,10 +153,15 @@ Does the center evidence support {country_name} provenance? Reply with JSON only
 
 
 def verify_sample(
-    sample: Sample, geo: GeoContext, settings: Settings, country_name: str
+    sample: Sample,
+    geo: GeoContext,
+    settings: Settings,
+    country_name: str,
+    *,
+    model: str | None = None,
 ) -> Decision:
     try:
-        text = chat(settings, build_prompt(sample, geo, country_name))
+        text = chat(settings, build_prompt(sample, geo, country_name), model=model)
     except (httpx.HTTPError, KeyError, OSError) as exc:
         return Decision(
             action=_FAILSAFE,
@@ -159,15 +188,17 @@ def run_curate(
     if tier:
         query = query.where(Sample.tier == tier)
     samples = session.scalars(query.order_by(Sample.id).limit(limit)).all()
+    model = resolve_model(settings)
     report: dict = {
         "requested": len(samples),
         "dry_run": dry_run,
+        "model": model,
         "llm_failures": 0,
         "decisions": {},
         "guard_violations": [],
     }
     for s in samples:
-        decision = verify_sample(s, geo, settings, country_name)
+        decision = verify_sample(s, geo, settings, country_name, model=model)
         if decision.malformed:
             report["llm_failures"] += 1
         if dry_run:

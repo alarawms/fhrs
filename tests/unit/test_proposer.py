@@ -12,6 +12,7 @@ from fhrs.core.models import CurationEvent, Sample
 from fhrs.curation import proposer
 from fhrs.curation.policy import AllowedAction
 from fhrs.curation.proposer import parse_decision, run_curate
+from fhrs.curation.service import effective_state
 
 TIER_C_ACCESSION = "SAMEA3330001"
 
@@ -68,7 +69,8 @@ def test_approve_decision_applies(env, monkeypatch):
     sample = session.scalar(
         select(Sample).where(Sample.canonical_accession == TIER_C_ACCESSION)
     )
-    assert sample.visibility == "public"
+    assert sample.visibility == "curation"  # original frozen
+    assert effective_state(session, sample) == ("public", False)
     assert report["decisions"][TIER_C_ACCESSION]["status"] == "applied"
 
 
@@ -81,7 +83,8 @@ def test_reject_decision_hides(env, monkeypatch):
     sample = session.scalar(
         select(Sample).where(Sample.canonical_accession == TIER_C_ACCESSION)
     )
-    assert sample.visibility == "hidden"
+    assert sample.visibility == "curation"  # original frozen
+    assert effective_state(session, sample) == ("hidden", False)
 
 
 def test_malformed_output_fails_safe_to_flag(env, monkeypatch):
@@ -151,3 +154,53 @@ def test_guard_violation_logged_not_applied(env, monkeypatch):
         v["accession"] == TIER_C_ACCESSION for v in report["guard_violations"]
     )
     assert sample.visibility == "curation"
+
+
+def test_overlays_accumulate_and_guards_see_effective(env):
+    """Correction chains layer in resolution order; guards evaluate the EFFECTIVE
+    state, so an approved sample can be hidden by a human afterwards."""
+    from fhrs.curation.policy import ActorKind, AllowedAction
+    from fhrs.curation.service import propose
+
+    session, settings, geo = env
+    sample = session.scalar(
+        select(Sample).where(Sample.canonical_accession == TIER_C_ACCESSION)
+    )
+    propose(
+        session,
+        sample,
+        AllowedAction.APPROVE_GEO,
+        actor="agent",
+        actor_kind=ActorKind.AGENT,
+        rationale="ok",
+        apply=True,
+    )
+    session.commit()
+    assert effective_state(session, sample) == ("public", False)
+    propose(
+        session,
+        sample,
+        AllowedAction.HIDE,
+        actor="human",
+        actor_kind=ActorKind.HUMAN,
+        rationale="withdrawn",
+        apply=True,
+    )
+    session.commit()
+    assert effective_state(session, sample) == ("hidden", False)
+    assert sample.visibility == "curation"  # original never mutated
+
+
+def test_resolve_model_follows_the_endpoint(monkeypatch, tmp_path):
+    """The proposer uses whatever model the endpoint serves; a configured model
+    wins when set."""
+    monkeypatch.setattr(proposer, "list_models", lambda s: ["served-model", "other"])
+    settings = Settings(
+        country_code="SA",
+        database_url="sqlite://",
+        payload_dir=tmp_path / "p",
+        numbers_out=tmp_path / "n.json",
+    )
+    assert proposer.resolve_model(settings) == "served-model"
+    pinned = settings.model_copy(update={"llm_model": "pinned-model"})
+    assert proposer.resolve_model(pinned) == "pinned-model"

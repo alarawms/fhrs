@@ -181,3 +181,34 @@ def test_propose_unknown_sample_404(api):
         },
     )
     assert resp.status_code == 404
+
+
+def test_public_listing_excludes_hide_overlay(api):
+    """A human hide overlay corrects a public sample out of the public surface;
+    the original row stays public underneath."""
+    client, settings = api
+    sid = _sample_id(settings, TIER_A_ACCESSION)
+    hidden = client.post(
+        "/api/v1/curation/propose",
+        json={
+            "sample_id": sid,
+            "action": "hide",
+            "actor": "curator",
+            "actor_kind": "human",
+            "rationale": "duplicate of a canonical record",
+        },
+    )
+    assert hidden.status_code == 200
+    listing = client.get("/api/v1/samples", params={"limit": 200}).json()
+    assert TIER_A_ACCESSION not in {h["accession"] for h in listing["hits"]}
+    # the original is untouched underneath the overlay
+    from sqlalchemy import create_engine as _ce
+    from fhrs.core.db import session_scope as _ss
+
+    engine = _ce(settings.database_url)
+    with _ss(engine) as session:
+        sample = session.scalar(
+            select(Sample).where(Sample.canonical_accession == TIER_A_ACCESSION)
+        )
+        assert sample.visibility == "public"  # original frozen
+    engine.dispose()
