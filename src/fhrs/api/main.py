@@ -1,15 +1,38 @@
-"""FastAPI app. Serves configuration (the active country lens), the stats snapshot
-(N6 — no ad-hoc aggregates here), a minimal sample listing, and the static web app.
-"""
+"""FastAPI app for the active country lens, shared stats, discovery, and web UI."""
+
+import csv
+import io
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from fastapi.responses import FileResponse, StreamingResponse
 
+from fhrs.api.discovery import (
+    detailed_sample_payload,
+    get_sample,
+    sample_payload,
+    search_samples,
+)
 from fhrs.core.config import Settings, get_settings
 from fhrs.core.db import make_engine, make_session_factory
-from fhrs.core.models import Sample, Visibility
+from fhrs.core.models import Visibility
 from fhrs.stats.build import latest_snapshot
+
+SortField = Literal["accession", "scientific_name", "center_name", "collection_date", "created_at"]
+CSV_FIELDS = [
+    "accession",
+    "tier",
+    "content_bucket",
+    "scientific_name",
+    "center_name",
+    "collection_date",
+    "lat",
+    "lon",
+    "marine_eez",
+    "study_accession",
+    "study_title",
+    "checklist_id",
+]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -50,31 +73,77 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/samples")
     def samples(
+        q: str | None = Query(default=None, max_length=200),
+        tier: Literal["A", "B", "C"] | None = None,
+        content_bucket: str | None = Query(default=None, max_length=64),
+        has_coords: bool | None = None,
+        marine_eez: bool | None = None,
+        study_linked: bool | None = None,
+        sort: SortField = "accession",
+        order: Literal["asc", "desc"] = "asc",
         limit: int = Query(default=20, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> dict:
         with sessions() as session:
-            base = select(Sample).where(Sample.visibility == Visibility.public.value)
-            total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
-            rows = session.scalars(
-                base.order_by(Sample.canonical_accession).limit(limit).offset(offset)
-            ).all()
-        return {
-            "total": total,
-            "hits": [
-                {
-                    "accession": s.canonical_accession,
-                    "tier": s.tier,
-                    "content_bucket": s.content_bucket,
-                    "scientific_name": s.scientific_name,
-                    "lat": s.lat,
-                    "lon": s.lon,
-                    "collection_date": s.collection_date,
-                    "study_linked": s.study_id is not None,
-                }
-                for s in rows
-            ],
-        }
+            total, rows = search_samples(
+                session,
+                q=q,
+                tier=tier,
+                content_bucket=content_bucket,
+                has_coords=has_coords,
+                marine_eez=marine_eez,
+                study_linked=study_linked,
+                sort=sort,
+                order=order,
+                limit=limit,
+                offset=offset,
+            )
+            return {"total": total, "hits": [sample_payload(row) for row in rows]}
+
+    @app.get("/api/v1/samples.csv")
+    def samples_csv(
+        q: str | None = Query(default=None, max_length=200),
+        tier: Literal["A", "B", "C"] | None = None,
+        content_bucket: str | None = Query(default=None, max_length=64),
+        has_coords: bool | None = None,
+        marine_eez: bool | None = None,
+        study_linked: bool | None = None,
+        sort: SortField = "accession",
+        order: Literal["asc", "desc"] = "asc",
+    ) -> StreamingResponse:
+        with sessions() as session:
+            _, rows = search_samples(
+                session,
+                q=q,
+                tier=tier,
+                content_bucket=content_bucket,
+                has_coords=has_coords,
+                marine_eez=marine_eez,
+                study_linked=study_linked,
+                sort=sort,
+                order=order,
+                limit=10_000,
+            )
+            output = io.StringIO()
+            writer = csv.DictWriter(output, fieldnames=CSV_FIELDS, extrasaction="ignore")
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(sample_payload(row))
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="fhrs-{profile.code.lower()}-samples.csv"'
+            },
+        )
+
+    @app.get("/api/v1/samples/{accession}")
+    def sample_detail(accession: str) -> dict:
+        with sessions() as session:
+            sample = get_sample(session, accession, visibility=Visibility.public.value)
+            if sample is None:
+                raise HTTPException(status_code=404, detail="public sample not found")
+            return detailed_sample_payload(session, sample)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
