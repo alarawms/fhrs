@@ -19,3 +19,6 @@ db/
 # Node (stage 2 web toolchain)
 node_modules/
 web/dist/
+
+# Isolated feature workspaces
+.worktrees/
