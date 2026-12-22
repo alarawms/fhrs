@@ -38,8 +38,16 @@ class Decision:
     malformed: bool = False
 
 
-def parse_decision(text: str) -> Decision:
-    """Parse the LLM's JSON verdict; anything unparseable or out-of-enum fails safe."""
+def parse_decision(text: str | None) -> Decision:
+    """Parse the LLM's JSON verdict; anything unparseable, empty, or out-of-enum
+    fails safe (flag_for_review) — a None content from a reasoning model included."""
+    if not isinstance(text, str) or not text.strip():
+        return Decision(
+            action=_FAILSAFE,
+            confidence=0.0,
+            rationale="llm returned empty content",
+            malformed=True,
+        )
     try:
         start, end = text.index("{"), text.rindex("}") + 1
         payload = json.loads(text[start:end])
@@ -70,12 +78,14 @@ def chat(settings: Settings, messages: list[dict], *, timeout: float = 120.0) ->
             "model": settings.llm_model,
             "messages": messages,
             "temperature": 0,
-            "max_tokens": 300,
+            "max_tokens": 800,
         },
         timeout=timeout,
     )
     resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    # content can be None when a reasoning model spends the budget on thinking
+    # tokens — parse_decision fails safe on empty content.
+    return resp.json()["choices"][0]["message"].get("content") or ""
 
 
 def build_prompt(sample: Sample, geo: GeoContext, country_name: str) -> list[dict]:
