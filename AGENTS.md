@@ -16,6 +16,19 @@ file documents, update this file in the same commit.
 - Stats read model rebuild (N6): `.venv/bin/fhrs-stats build`
 - Replay payloads locally after a parser change (N2): `.venv/bin/fhrs-harvest replay`
 
+## Curation API (N8 over HTTP)
+
+- `GET /api/v1/curation/queue` — curation-queue samples (optional `tier` filter,
+  paginated); each hit carries `evidence_rules`, `center_name`, `scientific_name`
+  so an external agent can verify without extra round-trips.
+- `POST /api/v1/curation/propose` — body `{sample_id, action, actor, actor_kind,
+  rationale, apply}`; the same code guards run for human and agent actors;
+  violations → 422 with the violation list. `apply=false` queues the proposal
+  as an open event for human resolution.
+- `POST /api/v1/curation/resolve` — approve/reject an open event (409 if already
+  resolved).
+- `GET /api/v1/curation/events` — the curation audit log.
+
 ## The one switch
 
 Root `.env` → `FHRS_COUNTRY_CODE`. Everything country-specific lives in

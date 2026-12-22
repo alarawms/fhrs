@@ -4,12 +4,33 @@
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from fhrs.core.config import Settings, get_settings
 from fhrs.core.db import make_engine, make_session_factory
-from fhrs.core.models import Sample, Visibility
+from fhrs.core.models import CurationEvent, Sample, Visibility
+from fhrs.curation.policy import ActorKind, AllowedAction
+from fhrs.curation.service import PolicyViolation
+from fhrs.curation.service import propose as propose_curation
+from fhrs.curation.service import resolve as resolve_curation
 from fhrs.stats.build import latest_snapshot
+
+
+class ProposeRequest(BaseModel):
+    sample_id: int
+    action: AllowedAction
+    actor: str
+    actor_kind: ActorKind = ActorKind.AGENT
+    rationale: str = ""
+    # apply=False queues the proposal as an open event for human resolution;
+    # guards run identically either way (N8).
+    apply: bool = True
+
+
+class ResolveRequest(BaseModel):
+    event_id: int
+    approved: bool
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -73,6 +94,128 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "study_linked": s.study_id is not None,
                 }
                 for s in rows
+            ],
+        }
+
+    @app.get("/api/v1/curation/queue")
+    def curation_queue(
+        tier: str | None = Query(default=None, pattern="^[ABC]$"),
+        limit: int = Query(default=50, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict:
+        """The curation work queue: samples awaiting a geo/institution decision."""
+        with sessions() as session:
+            base = select(Sample).where(Sample.visibility == Visibility.curation.value)
+            if tier:
+                base = base.where(Sample.tier == tier)
+            total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+            rows = session.scalars(
+                base.order_by(Sample.id).limit(limit).offset(offset)
+            ).all()
+        return {
+            "total": total,
+            "hits": [
+                {
+                    "sample_id": s.id,
+                    "accession": s.canonical_accession,
+                    "tier": s.tier,
+                    "needs_geo_curation": s.needs_geo_curation,
+                    "evidence_rules": sorted(
+                        {e.get("rule", "") for e in (s.evidence or []) if e.get("rule")}
+                    ),
+                    "center_name": s.center_name,
+                    "scientific_name": s.scientific_name,
+                }
+                for s in rows
+            ],
+        }
+
+    @app.post("/api/v1/curation/propose")
+    def curation_propose(req: ProposeRequest) -> dict:
+        """Submit a curation proposal. Code guards decide (N8); the actor kind is
+        data, not authority — an agent gets exactly the AllowedAction guards grant."""
+        with sessions() as session:
+            sample = session.get(Sample, req.sample_id)
+            if sample is None:
+                raise HTTPException(status_code=404, detail="sample not found")
+            try:
+                event = propose_curation(
+                    session,
+                    sample,
+                    req.action,
+                    actor=req.actor,
+                    actor_kind=req.actor_kind,
+                    rationale=req.rationale,
+                    apply=req.apply,
+                )
+            except PolicyViolation as exc:
+                raise HTTPException(
+                    status_code=422, detail={"violations": exc.violations}
+                )
+            session.commit()
+            return {
+                "event_id": event.id,
+                "sample_id": event.sample_id,
+                "action": event.action,
+                "status": event.status,
+                "actor": event.actor,
+                "actor_kind": req.actor_kind.value,
+            }
+
+    @app.post("/api/v1/curation/resolve")
+    def curation_resolve(req: ResolveRequest) -> dict:
+        """Approve or reject a queued (open) proposal. Guards already ran at
+        propose time; resolve applies the transition or records the rejection."""
+        with sessions() as session:
+            event = session.get(CurationEvent, req.event_id)
+            if event is None:
+                raise HTTPException(status_code=404, detail="event not found")
+            if event.status != "open":
+                raise HTTPException(
+                    status_code=409, detail=f"event already {event.status}"
+                )
+            sample = session.get(Sample, event.sample_id)
+            if sample is None:
+                raise HTTPException(
+                    status_code=404, detail="sample not found for event"
+                )
+            resolve_curation(session, event, sample, approved=req.approved)
+            session.commit()
+            return {
+                "event_id": event.id,
+                "status": event.status,
+                "resolved_at": event.resolved_at.isoformat()
+                if event.resolved_at
+                else None,
+            }
+
+    @app.get("/api/v1/curation/events")
+    def curation_events(
+        status: str | None = Query(default=None),
+        limit: int = Query(default=50, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict:
+        """The curation audit log (creation workflow history)."""
+        with sessions() as session:
+            base = select(CurationEvent)
+            if status:
+                base = base.where(CurationEvent.status == status)
+            total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+            rows = session.scalars(
+                base.order_by(CurationEvent.id.desc()).limit(limit).offset(offset)
+            ).all()
+        return {
+            "total": total,
+            "hits": [
+                {
+                    "event_id": e.id,
+                    "sample_id": e.sample_id,
+                    "action": e.action,
+                    "status": e.status,
+                    "actor": e.actor,
+                    "rationale": e.rationale,
+                }
+                for e in rows
             ],
         }
 
