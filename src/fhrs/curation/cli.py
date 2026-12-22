@@ -13,7 +13,7 @@ from fhrs.curation.agent import review_sample
 from fhrs.curation.evaluate import FixtureReviewer, evaluate_reviewer, load_cases
 from fhrs.curation.openai import OpenAIReviewer, ReviewError
 from fhrs.curation.sanity import scan_sample
-from fhrs.curation.service import resolve
+from fhrs.curation.service import PolicyViolation, resolve
 
 
 def reviewer_from_settings(settings: Settings) -> OpenAIReviewer:
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
                 resolve(session, event, sample, approved=args.approve)
                 print(json.dumps({"event_id": event.id, "status": event.status}, indent=2))
                 return 0
-    except ReviewError as exc:
+    except (ReviewError, PolicyViolation) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     return 2

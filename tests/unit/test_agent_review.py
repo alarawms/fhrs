@@ -82,3 +82,16 @@ def test_malformed_reviewer_cannot_make_agent_hide(session, corpus):
     assert event.status == "rejected"
     assert sample.visibility == "public"
     assert any("human" in item for item in json.loads(event.rationale)["guard_violations"])
+
+
+def test_human_resolution_rechecks_guards_after_sample_state_changes(session, corpus):
+    import pytest
+
+    from fhrs.curation.service import PolicyViolation
+
+    sample = curation_sample(session)
+    event = review_sample(session, sample, FakeReviewer())
+    sample.visibility = "public"
+    with pytest.raises(PolicyViolation):
+        resolve(session, event, sample, approved=True)
+    assert event.status == "open"

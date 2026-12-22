@@ -99,3 +99,21 @@ def test_schema_violation_fails_closed():
     reviewer, _ = reviewer_for(response_payload(PROPOSAL | {"action": "hide"}))
     with pytest.raises(ReviewError, match="schema"):
         reviewer.review({})
+
+
+def test_review_excludes_evaluation_labels_and_unlisted_context():
+    reviewer, requests = reviewer_for(response_payload())
+    reviewer.review(
+        {
+            "record": {"accession": "SAMD3330001"},
+            "deterministic_findings": [],
+            "fixture_action": "reject",
+            "unlisted": "must not leave FHRS",
+        }
+    )
+    body = json.loads(requests[0].content)
+    sent = json.loads(body["input"][1]["content"])
+    assert sent == {
+        "record": {"accession": "SAMD3330001"},
+        "deterministic_findings": [],
+    }

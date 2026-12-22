@@ -93,13 +93,17 @@ class OpenAIReviewer:
         )
 
     def review(self, context: dict) -> ReviewResult:
+        safe_context = {
+            "record": context.get("record", {}),
+            "deterministic_findings": context.get("deterministic_findings", []),
+        }
         payload = {
             "model": self.model,
             "store": False,
             "max_output_tokens": 1200,
             "input": [
                 {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(safe_context, ensure_ascii=False)},
             ],
             "text": {
                 "format": {

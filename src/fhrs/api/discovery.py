@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, or_, select, union
 from sqlalchemy.orm import Session
 
 from fhrs.core.models import (
@@ -160,14 +160,18 @@ def sample_payload(sample: Sample, *, detailed: bool = False) -> dict:
 
 def detailed_sample_payload(session: Session, sample: Sample) -> dict:
     payload = sample_payload(sample, detailed=True)
-    event_ids = (
-        select(SampleAttribute.event_id)
-        .where(SampleAttribute.sample_id == sample.id, SampleAttribute.event_id.is_not(None))
-        .union(
-            select(MergeEvent.event_id).where(
-                MergeEvent.canonical_sample_id == sample.id, MergeEvent.event_id.is_not(None)
+    event_ids = union(
+        select(SampleAttribute.event_id).where(
+            SampleAttribute.sample_id == sample.id, SampleAttribute.event_id.is_not(None)
+        ),
+        select(MergeEvent.event_id).where(
+            MergeEvent.canonical_sample_id == sample.id, MergeEvent.event_id.is_not(None)
+        ),
+        select(SourceEvent.id).where(
+            SourceEvent.accession.in_(
+                select(SampleAlias.accession).where(SampleAlias.sample_id == sample.id)
             )
-        )
+        ),
     )
     events = session.scalars(
         select(SourceEvent).where(SourceEvent.id.in_(event_ids)).order_by(SourceEvent.id)

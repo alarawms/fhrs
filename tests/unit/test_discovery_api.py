@@ -109,3 +109,30 @@ def test_csv_export_uses_filters_and_stable_header(client):
 
 def test_invalid_sort_is_rejected(client):
     assert client.get("/api/v1/samples", params={"sort": "visibility"}).status_code == 422
+
+
+def test_detail_includes_repeat_event_with_no_metadata_changes(
+    session, corpus, geo, registry, payload_root
+):
+    from conftest import FIXTURES_DIR
+    from sqlalchemy import select
+
+    from fhrs.api.discovery import detailed_sample_payload
+    from fhrs.core.models import Sample
+    from fhrs.harvest.ingest import ingest_bytes
+
+    original = (FIXTURES_DIR / "01-ena-tier-a.json").read_bytes()
+    report = ingest_bytes(
+        session,
+        original + b"\n",
+        "ena",
+        geo=geo,
+        registry=registry,
+        payload_root=payload_root,
+    )
+    assert report.events == 1
+    assert report.attributes_filled == 0
+    assert report.samples_merged == 0
+    sample = session.scalar(select(Sample).where(Sample.canonical_accession == "SAMEA1110001"))
+    payload = detailed_sample_payload(session, sample)
+    assert len(payload["source_events"]) == 3

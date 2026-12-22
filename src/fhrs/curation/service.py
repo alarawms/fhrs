@@ -57,6 +57,10 @@ def propose(
 
 
 def resolve(session: Session, event: CurationEvent, sample: Sample, *, approved: bool) -> None:
+    if approved:
+        violations = check(AllowedAction(event.action), sample_context(sample), ActorKind.HUMAN)
+        if violations:
+            raise PolicyViolation(violations)
     event.status = "applied" if approved else "rejected"
     event.resolved_at = datetime.now(UTC)
     if not approved:
