@@ -33,6 +33,7 @@ dev = [
 fhrs-harvest = "fhrs.harvest.cli:main"
 fhrs-stats = "fhrs.stats.cli:main"
 fhrs-doctor = "fhrs.core.doctor:main"
+fhrs-curate = "fhrs.curation.proposer:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
