@@ -22,3 +22,6 @@ web/dist/
 
 # Isolated feature workspaces
 .worktrees/
+
+# Local design-review captures
+.impeccable/review/

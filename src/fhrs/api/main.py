@@ -173,6 +173,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def app_js() -> FileResponse:
         return FileResponse(web_dir / "app.js")
 
+    @app.get("/styles.css", include_in_schema=False)
+    def styles_css() -> FileResponse:
+        return FileResponse(web_dir / "styles.css", media_type="text/css")
+
     return app
 
 

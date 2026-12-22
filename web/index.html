@@ -3,59 +3,202 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>FHRS</title>
-    <style>
-      :root { color-scheme: light dark; }
-      body {
-        font-family: system-ui, sans-serif;
-        margin: 0 auto; max-width: 960px; padding: 2rem 1rem 4rem;
-      }
-      header { border-bottom: 2px solid currentColor; margin-bottom: 1.5rem; }
-      .mark { font-weight: 700; font-size: .9rem; letter-spacing: .08em; opacity: .7; }
-      h1 { margin: .2rem 0; font-size: 1.6rem; }
-      .tagline { opacity: .75; margin-top: 0; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
-      .card { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; padding: .9rem 1rem; }
-      .num { font-size: 1.7rem; font-weight: 650; }
-      .lbl { font-size: .8rem; opacity: .7; }
-      table { border-collapse: collapse; width: 100%; margin-top: .5rem; font-size: .9rem; }
-      td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
-      section { margin-top: 2rem; }
-      h2 { font-size: 1.05rem; }
-      #status { opacity: .7; font-size: .85rem; }
-      .local-name { font-size: 1rem; opacity: .8; }
-    </style>
+    <meta name="description" content="Discover and evaluate public genomic samples through a configurable national lens." />
+    <title>FHRS — National genomics discovery</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/app.js" defer></script>
   </head>
   <body>
-    <header>
-      <div class="mark" id="mark">FHRS</div>
-      <h1 id="site-name">…</h1>
-      <p class="local-name" id="local-name"></p>
-      <p class="tagline" id="tagline"></p>
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/" aria-label="FHRS home">
+          <span class="brand-mark" id="mark">FHRS</span>
+          <span class="brand-copy">
+            <strong id="site-name">FHRS</strong>
+            <span id="local-name"></span>
+          </span>
+        </a>
+        <nav aria-label="Primary">
+          <a href="#discover" data-view="discover" aria-current="page">Discover</a>
+          <a href="#overview" data-view="overview">Overview</a>
+          <a href="#curation" data-view="curation">Curation</a>
+        </nav>
+      </div>
     </header>
-    <p id="status">loading…</p>
-    <div class="grid" id="cards" hidden>
-      <div class="card"><div class="num" id="n-total">–</div><div class="lbl">public samples</div></div>
-      <div class="card"><div class="num" id="n-studies">–</div><div class="lbl">studies</div></div>
-      <div class="card"><div class="num" id="n-coords">–</div><div class="lbl">with coordinates</div></div>
-      <div class="card"><div class="num" id="n-marine">–</div><div class="lbl">marine (EEZ)</div></div>
-      <div class="card"><div class="num" id="n-curation">–</div><div class="lbl">in curation</div></div>
-      <div class="card"><div class="num" id="n-dropped">–</div><div class="lbl">out of scope</div></div>
-    </div>
-    <section id="tiers-section" hidden>
-      <h2>Samples by inclusion tier</h2>
-      <table>
-        <thead><tr><th>Tier</th><th>Meaning</th><th>Samples</th></tr></thead>
-        <tbody id="tiers"></tbody>
-      </table>
-    </section>
-    <section id="buckets-section" hidden>
-      <h2>Public samples by content type</h2>
-      <table>
-        <thead><tr><th>Content type</th><th>Samples</th></tr></thead>
-        <tbody id="buckets"></tbody>
-      </table>
-    </section>
-    <script src="/app.js"></script>
+
+    <main id="content" tabindex="-1">
+      <div class="page-heading">
+        <h1 id="page-title">Discover genomic samples</h1>
+        <p id="page-description">Search accession, organism, institution, or study across the national catalogue.</p>
+      </div>
+
+      <dl class="stats-strip" id="stats-strip" aria-label="Latest collection snapshot">
+        <div><dt>Public samples</dt><dd id="n-total">—</dd></div>
+        <div><dt>Studies</dt><dd id="n-studies">—</dd></div>
+        <div><dt>With coordinates</dt><dd id="n-coords">—</dd></div>
+        <div><dt>Marine EEZ</dt><dd id="n-marine">—</dd></div>
+        <div><dt>In curation</dt><dd id="n-curation">—</dd></div>
+      </dl>
+      <p class="snapshot-note" id="snapshot-note">Loading the latest snapshot…</p>
+
+      <section class="view" id="view-discover" aria-label="Sample discovery">
+        <search class="search-panel">
+          <form id="discovery-form" action="/api/v1/samples" method="get" aria-labelledby="search-title">
+            <h2 id="search-title">Find relevant records</h2>
+            <div class="query-field">
+              <label for="query">Accession, organism, institution, or study</label>
+              <div class="query-row">
+                <input id="query" name="q" type="search" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" placeholder="Try KAUST, marine metagenome, or SAMEA…" />
+                <button class="button primary" type="submit">Search</button>
+              </div>
+            </div>
+            <fieldset>
+              <legend>Refine results</legend>
+              <div class="filter-grid">
+                <div class="field">
+                  <label for="tier">Inclusion tier</label>
+                  <select id="tier" name="tier">
+                    <option value="">All public tiers</option>
+                    <option value="A">A: explicit country</option>
+                    <option value="B">B: coordinates</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="content-bucket">Content type</label>
+                  <select id="content-bucket" name="content_bucket">
+                    <option value="">All content types</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="has-coords">Coordinates</label>
+                  <select id="has-coords" name="has_coords">
+                    <option value="">Any coordinate status</option>
+                    <option value="true">With coordinates</option>
+                    <option value="false">Without coordinates</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="marine">Marine EEZ</label>
+                  <select id="marine" name="marine_eez">
+                    <option value="">Land and marine</option>
+                    <option value="true">Marine EEZ only</option>
+                    <option value="false">Exclude marine EEZ</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="study-linked">Study linkage</label>
+                  <select id="study-linked" name="study_linked">
+                    <option value="">With or without study</option>
+                    <option value="true">Linked to a study</option>
+                    <option value="false">No linked study</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="sort">Sort by</label>
+                  <select id="sort" name="sort">
+                    <option value="accession">Accession</option>
+                    <option value="scientific_name">Scientific name</option>
+                    <option value="center_name">Institution</option>
+                    <option value="collection_date">Collection date</option>
+                    <option value="created_at">First seen</option>
+                  </select>
+                </div>
+              </div>
+              <input type="hidden" id="order" name="order" value="asc" />
+              <div class="form-actions">
+                <button class="button secondary" id="reset-search" type="button">Reset filters</button>
+                <a class="button secondary" id="export-link" href="/api/v1/samples.csv" download>Export CSV</a>
+              </div>
+            </fieldset>
+          </form>
+        </search>
+
+        <section class="results-panel" aria-labelledby="results-title">
+          <div class="results-heading">
+            <div>
+              <h2 id="results-title">Sample records</h2>
+              <p id="results-summary" role="status" aria-live="polite">Loading samples…</p>
+            </div>
+          </div>
+          <div class="alert error" id="search-error" role="alert" hidden></div>
+          <div class="skeleton-list" id="results-loading" role="status" aria-label="Loading sample records" hidden>
+            <div></div><div></div><div></div>
+          </div>
+          <div class="table-wrapper" id="results-wrapper" tabindex="0" role="region" aria-labelledby="results-title">
+            <table id="results-table">
+              <caption class="visually-hidden">Public genomic samples matching the current search</caption>
+              <thead>
+                <tr>
+                  <th scope="col" data-field="accession" aria-sort="ascending"><button type="button" data-sort="accession">Accession</button></th>
+                  <th scope="col" data-field="scientific_name"><button type="button" data-sort="scientific_name">Scientific name</button></th>
+                  <th scope="col">Tier</th>
+                  <th scope="col">Content type</th>
+                  <th scope="col" data-field="center_name"><button type="button" data-sort="center_name">Institution</button></th>
+                  <th scope="col" data-field="collection_date"><button type="button" data-sort="collection_date">Collected</button></th>
+                  <th scope="col">Coordinates</th>
+                </tr>
+              </thead>
+              <tbody id="results-body"></tbody>
+            </table>
+          </div>
+          <div class="empty-state" id="empty-results" hidden>
+            <h3>No matching samples</h3>
+            <p>Try a broader term or reset one of the filters.</p>
+          </div>
+          <div class="pagination" aria-label="Search result pagination">
+            <button class="button secondary" id="previous-page" type="button">Previous</button>
+            <span id="page-status">Page 1</span>
+            <button class="button secondary" id="next-page" type="button">Next</button>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="view-overview" aria-labelledby="overview-title" hidden>
+        <h2 id="overview-title">Snapshot composition</h2>
+        <p class="section-intro">Every value on this page comes from the same versioned statistics snapshot.</p>
+        <div class="overview-grid">
+          <section aria-labelledby="tier-title">
+            <h3 id="tier-title">Evidence behind inclusion</h3>
+            <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="tier-title">
+              <table>
+                <caption class="visually-hidden">Samples by national inclusion tier</caption>
+                <thead><tr><th scope="col">Tier</th><th scope="col">Evidence</th><th scope="col">Samples</th></tr></thead>
+                <tbody id="tiers-body"></tbody>
+              </table>
+            </div>
+          </section>
+          <section aria-labelledby="content-title">
+            <h3 id="content-title">Content types</h3>
+            <div class="content-bars" id="content-bars"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="view-curation" aria-labelledby="curation-title" hidden>
+        <h2 id="curation-title">Records requiring review</h2>
+        <p class="section-intro">Review uncertain national-footprint assignments, deterministic sanity checks, and agent proposals. Changes require a named human using the CLI.</p>
+        <div class="configuration-note" id="agent-configuration"></div>
+        <div class="alert error" id="curation-error" role="alert" hidden></div>
+        <p id="curation-summary" role="status" aria-live="polite"></p>
+        <ul class="curation-list" id="curation-list"></ul>
+        <div class="empty-state" id="empty-curation" hidden>
+          <h3>The curation queue is clear</h3>
+          <p>No samples currently require geographic review.</p>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="record-dialog" aria-labelledby="record-title" closedby="any">
+      <div class="dialog-heading">
+        <h1 id="record-title">Sample record</h1>
+        <form method="dialog"><button class="button secondary" autofocus>Close</button></form>
+      </div>
+      <div id="record-content"><p role="status">Loading record…</p></div>
+    </dialog>
+
+    <footer>
+      <p>FHRS links canonical national records to their public INSDC sources. Metadata remains attributed to its original submitters.</p>
+    </footer>
   </body>
 </html>
