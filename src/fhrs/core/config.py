@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     # Hours between scheduled harvest cycles (fhrs-harvest schedule; N1 keeps a
     # re-run cheap: unchanged records are payload-hash no-ops).
     harvest_interval_hours: float = Field(default=24.0, gt=0)
+    openai_api_key: str | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str | None = None
+    openai_timeout_s: float = Field(default=30, gt=0, le=120)
     # Deployment overrides (containers): where the country profiles and the
     # checklist registry live when there is no repo checkout around the package.
     countries_dir: Path | None = None
