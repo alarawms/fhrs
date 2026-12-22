@@ -1,6 +1,6 @@
 # FHRS Discovery and Agentic Curation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Build searchable, filterable, exportable national sample discovery and an evaluated OpenAI-assisted curation workflow whose proposals remain behind deterministic and human gates.
 
@@ -43,11 +43,11 @@
 - GET `/api/v1/samples/{accession}` returns one public canonical or aliased record with study, aliases, evidence, source events, and attribute provenance; unknown/non-public records return 404.
 - GET `/api/v1/samples.csv` applies the same filters and streams at most 10,000 public rows with a stable metadata header.
 
-- [ ] **Step 1:** Write failing API tests for free text across organism/center/study, alias identity, all filters combined, sort/order, pagination totals, detail provenance, CSV content, and public-only behavior. Include literal `%` and `_` search cases.
-- [ ] **Step 2:** Run `.venv/bin/pytest tests/unit/test_discovery_api.py -q`; expect import/404 failures.
-- [ ] **Step 3:** Implement escaped parameterized SQLAlchemy `ilike` search with an alias/study join, explicit public visibility, deterministic secondary ordering by accession, shared serialization, and CSV via `csv.writer`/`StreamingResponse`.
-- [ ] **Step 4:** Run the new tests and `tests/unit/test_api.py`; expect PASS with the existing public sample total unchanged.
-- [ ] **Step 5:** Run ruff and the full fast suite, then commit `feat(api): add sample discovery and export`.
+- [x] **Step 1:** Write failing API tests for free text across organism/center/study, alias identity, all filters combined, sort/order, pagination totals, detail provenance, CSV content, and public-only behavior. Include literal `%` and `_` search cases.
+- [x] **Step 2:** Run `.venv/bin/pytest tests/unit/test_discovery_api.py -q`; expect import/404 failures.
+- [x] **Step 3:** Implement escaped parameterized SQLAlchemy `ilike` search with an alias/study join, explicit public visibility, deterministic secondary ordering by accession, shared serialization, and CSV via `csv.writer`/`StreamingResponse`.
+- [x] **Step 4:** Run the new tests and `tests/unit/test_api.py`; expect PASS with the existing public sample total unchanged.
+- [x] **Step 5:** Run ruff and the full fast suite, then commit `feat(api): add sample discovery and export`.
 
 ### Task 2: Deterministic sanity scanner and strict OpenAI client
 
@@ -62,11 +62,11 @@
 - Produces: `OpenAIReviewer(api_key, base_url, model, timeout_s=30, transport=None).review(context: dict) -> ReviewResult`, where `ReviewResult` contains the proposal, response id, model, and prompt version.
 - Settings: `openai_api_key: str | None`, `openai_base_url="https://api.openai.com/v1"`, `openai_model: str | None`, `openai_timeout_s=30`.
 
-- [ ] **Step 1:** Write failing sanity tests for half-missing/out-of-range coordinates, invalid/future full dates, missing Tier-C institution evidence, missing checklist, and a clean Tier-C record. Use fixed dates in assertions.
-- [ ] **Step 2:** Write failing client tests with fake httpx transports: assert POST `/responses`, bearer authentication, strict `text.format`, and parsed valid output; cover refusal, incomplete, HTTP error, malformed JSON, and schema rejection.
-- [ ] **Step 3:** Run both test modules; expect missing-module failures.
-- [ ] **Step 4:** Implement the scanner and direct Responses client. Generate the strict schema from Pydantic models, require completed output, traverse message content explicitly, and never log the API key or raw payload.
-- [ ] **Step 5:** Run both modules, ruff, and import-linter; expect PASS. Commit `feat(curation): add sanity checks and OpenAI reviewer`.
+- [x] **Step 1:** Write failing sanity tests for half-missing/out-of-range coordinates, invalid/future full dates, missing Tier-C institution evidence, missing checklist, and a clean Tier-C record. Use fixed dates in assertions.
+- [x] **Step 2:** Write failing client tests with fake httpx transports: assert POST `/responses`, bearer authentication, strict `text.format`, and parsed valid output; cover refusal, incomplete, HTTP error, malformed JSON, and schema rejection.
+- [x] **Step 3:** Run both test modules; expect missing-module failures.
+- [x] **Step 4:** Implement the scanner and direct Responses client. Generate the strict schema from Pydantic models, require completed output, traverse message content explicitly, and never log the API key or raw payload.
+- [x] **Step 5:** Run both modules, ruff, and import-linter; expect PASS. Commit `feat(curation): add sanity checks and OpenAI reviewer`.
 
 ### Task 3: Audited proposals, human resolution, and evaluation CLI
 
@@ -81,12 +81,12 @@
 - CLI: `fhrs-curation scan [--limit N]`, `review ACCESSION`, `resolve EVENT_ID --actor NAME (--approve|--reject)`, and `evaluate [--live]`.
 - `CurationEvent.rationale` stores a JSON object containing prompt version, model/response id, proposal, deterministic findings, and guard violations; existing consumers remain compatible because the column is text.
 
-- [ ] **Step 1:** Write failing service tests proving valid Tier-C review opens an event without applying it, deterministic error blocks approval, Tier-A/hide proposals are rejected, and human `resolve` applies or rejects through existing transitions.
-- [ ] **Step 2:** Write failing evaluation tests for exact action scoring, invalid field citations, guard violations, deterministic-error conflicts, and a prompt-injection case whose metadata must remain inert.
-- [ ] **Step 3:** Run the new tests; expect missing-module failures.
-- [ ] **Step 4:** Implement review persistence, named-human CLI resolution, the six JSONL cases from the spec, offline fixture evaluation, and opt-in live evaluation. Missing live configuration exits nonzero with an actionable message.
-- [ ] **Step 5:** Run the new tests plus existing curation/policy tests; expect PASS and no visibility change from `review_sample`.
-- [ ] **Step 6:** Run ruff/import-linter and commit `feat(curation): add guarded review workflow and evals`.
+- [x] **Step 1:** Write failing service tests proving valid Tier-C review opens an event without applying it, deterministic error blocks approval, Tier-A/hide proposals are rejected, and human `resolve` applies or rejects through existing transitions.
+- [x] **Step 2:** Write failing evaluation tests for exact action scoring, invalid field citations, guard violations, deterministic-error conflicts, and a prompt-injection case whose metadata must remain inert.
+- [x] **Step 3:** Run the new tests; expect missing-module failures.
+- [x] **Step 4:** Implement review persistence, named-human CLI resolution, the six JSONL cases from the spec, offline fixture evaluation, and opt-in live evaluation. Missing live configuration exits nonzero with an actionable message.
+- [x] **Step 5:** Run the new tests plus existing curation/policy tests; expect PASS and no visibility change from `review_sample`.
+- [x] **Step 6:** Run ruff/import-linter and commit `feat(curation): add guarded review workflow and evals`.
 
 ### Task 4: Read-only curation workbench API
 
@@ -99,11 +99,11 @@
 - Produces: GET `/api/v1/curation/{accession}` returning detailed record context and chronological curation events for that queue row only.
 - `/config` gains `features.agent_curation_configured` as a boolean; credentials and model endpoint details are never returned.
 
-- [ ] **Step 1:** Write failing tests for queue totals, latest-event decoding, malformed legacy rationale fallback, detail isolation, and config feature false/true without secret exposure.
-- [ ] **Step 2:** Run the test module; expect 404/missing-field failures.
-- [ ] **Step 3:** Implement read-only views using the discovery serializer and sanity scanner; do not add web mutation routes.
-- [ ] **Step 4:** Run API/curation tests, ruff, and the fast suite; expect PASS.
-- [ ] **Step 5:** Commit `feat(api): add read-only curation workbench`.
+- [x] **Step 1:** Write failing tests for queue totals, latest-event decoding, malformed legacy rationale fallback, detail isolation, and config feature false/true without secret exposure.
+- [x] **Step 2:** Run the test module; expect 404/missing-field failures.
+- [x] **Step 3:** Implement read-only views using the discovery serializer and sanity scanner; do not add web mutation routes.
+- [x] **Step 4:** Run API/curation tests, ruff, and the fast suite; expect PASS.
+- [x] **Step 5:** Commit `feat(api): add read-only curation workbench`.
 
 ### Task 5: Accessible discovery and curation web application
 
@@ -117,12 +117,12 @@
 - Curation: queue rows, deterministic findings, agent proposal/rationale/status, and configuration guidance; no mutation controls.
 - URLs mirror search state; all archive strings enter the DOM through `textContent` or safe attribute assignment.
 
-- [ ] **Step 1:** Write failing static asset tests for semantic landmarks/forms/table/dialog, external stylesheet/script presence, no inline event handlers, and safe DOM construction (`innerHTML` forbidden for archive content).
-- [ ] **Step 2:** Run the asset tests; expect missing-element failures.
-- [ ] **Step 3:** Implement the three-view interface with responsive stacked table labels, 48px form targets, visible focus, live status regions, request cancellation/sequence guards, native `showModal()`, and non-JS search fallback to `/api/v1/samples`.
-- [ ] **Step 4:** Run asset and Python tests; expect PASS. Rebuild compose and exercise search/filter/detail/export/curation against the live Saudi database at `:8081`.
-- [ ] **Step 5:** Browser-check desktop/mobile layout, keyboard navigation, empty/error states, and prompt-injection-like text. Record unavailable browser tooling honestly if only HTTP checks are possible.
-- [ ] **Step 6:** Commit `feat(web): add discovery and curation workbench`.
+- [x] **Step 1:** Write failing static asset tests for semantic landmarks/forms/table/dialog, external stylesheet/script presence, no inline event handlers, and safe DOM construction (`innerHTML` forbidden for archive content).
+- [x] **Step 2:** Run the asset tests; expect missing-element failures.
+- [x] **Step 3:** Implement the three-view interface with responsive stacked table labels, 48px form targets, visible focus, live status regions, request cancellation/sequence guards, native `showModal()`, and non-JS search fallback to `/api/v1/samples`.
+- [x] **Step 4:** Run asset and Python tests; expect PASS. Rebuild compose and exercise search/filter/detail/export/curation against the live Saudi database at `:8081`.
+- [x] **Step 5:** Browser-check desktop/mobile layout, keyboard navigation, empty/error states, and prompt-injection-like text. Record unavailable browser tooling honestly if only HTTP checks are possible.
+- [x] **Step 6:** Commit `feat(web): add discovery and curation workbench`.
 
 ### Task 6: Documentation and whole-branch verification
 
@@ -130,7 +130,7 @@
 - Modify: `README.md`, `AGENTS.md`, `docs/superpowers/plans/2026-12-22-discovery-agentic-curation.md`
 - Modify only if behavior changes require it: `PROMPT.md`
 
-- [ ] **Step 1:** Document search parameters, CSV limits, OpenAI environment setup, data sent to the model, CLI review/resolution, offline/live eval commands, and the human-only application boundary.
-- [ ] **Step 2:** Run deterministic scan against the live database and save no runtime output into Git; report actual findings separately.
-- [ ] **Step 3:** Run `ruff check`, `ruff format --check`, `lint-imports`, all unit/property tests, Postgres integration tests, asset generation, and real HTTP smoke checks. If an OpenAI key is unavailable, mark live model evaluation unverified.
-- [ ] **Step 4:** Review `git diff main...HEAD`, commit documentation, and leave the branch clean with exact commit SHAs and verification results.
+- [x] **Step 1:** Document search parameters, CSV limits, OpenAI environment setup, data sent to the model, CLI review/resolution, offline/live eval commands, and the human-only application boundary.
+- [x] **Step 2:** Run deterministic scan against the live database and save no runtime output into Git; report actual findings separately.
+- [x] **Step 3:** Run `ruff check`, `ruff format --check`, `lint-imports`, all unit/property tests, Postgres integration tests, asset generation, and real HTTP smoke checks. If an OpenAI key is unavailable, mark live model evaluation unverified.
+- [x] **Step 4:** Review `git diff main...HEAD`, commit documentation, and leave the branch clean with exact commit SHAs and verification results.

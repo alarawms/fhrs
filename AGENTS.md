@@ -15,6 +15,10 @@ file documents, update this file in the same commit.
 - Doctor (startup checks, N9): `.venv/bin/fhrs-doctor`
 - Stats read model rebuild (N6): `.venv/bin/fhrs-stats build`
 - Replay payloads locally after a parser change (N2): `.venv/bin/fhrs-harvest replay`
+- Deterministic curation scan: `.venv/bin/fhrs-curation scan [--limit N]`
+- OpenAI proposal (never auto-applies): `.venv/bin/fhrs-curation review ACCESSION`
+- Human resolution: `.venv/bin/fhrs-curation resolve EVENT_ID --actor NAME (--approve|--reject)`
+- Curation evals: `.venv/bin/fhrs-curation evaluate [--live]`
 
 ## The one switch
 

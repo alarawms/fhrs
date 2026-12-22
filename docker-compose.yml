@@ -27,6 +27,10 @@ services:
       FHRS_PAYLOAD_DIR: /data/payloads
       FHRS_NUMBERS_OUT: /data/build/numbers.json
       FHRS_DISK_WATERMARK_PCT: ${FHRS_DISK_WATERMARK_PCT:-90}
+      FHRS_OPENAI_API_KEY: ${FHRS_OPENAI_API_KEY:-}
+      FHRS_OPENAI_BASE_URL: ${FHRS_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      FHRS_OPENAI_MODEL: ${FHRS_OPENAI_MODEL:-}
+      FHRS_OPENAI_TIMEOUT_S: ${FHRS_OPENAI_TIMEOUT_S:-30}
       # the image carries the profiles + registry under /app (no repo checkout
       # around a pip-installed package)
       FHRS_COUNTRIES_DIR: /app/countries
