@@ -23,7 +23,7 @@ class PolicyViolation(Exception):
         super().__init__("guard violations: " + "; ".join(violations))
 
 
-def _context(sample: Sample) -> SampleContext:
+def sample_context(sample: Sample) -> SampleContext:
     rules = frozenset(e.get("rule", "") for e in (sample.evidence or []))
     return SampleContext(
         tier=sample.tier,
@@ -43,7 +43,7 @@ def propose(
     rationale: str = "",
     apply: bool = True,
 ) -> CurationEvent:
-    violations = check(action, _context(sample), actor_kind)
+    violations = check(action, sample_context(sample), actor_kind)
     if violations:
         raise PolicyViolation(violations)
     event = CurationEvent(

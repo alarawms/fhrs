@@ -33,12 +33,13 @@ dev = [
 fhrs-harvest = "fhrs.harvest.cli:main"
 fhrs-stats = "fhrs.stats.cli:main"
 fhrs-doctor = "fhrs.core.doctor:main"
+fhrs-curation = "fhrs.curation.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"*" = ["py.typed"]
+"*" = ["py.typed", "*.jsonl"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
