@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
+from fhrs.api.curation_views import curation_detail_payload, queue_payload
 from fhrs.api.discovery import (
     detailed_sample_payload,
     get_sample,
@@ -58,6 +59,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "branding": profile.branding.model_dump(),
             "tiers": profile.footprint.tiers,
             "sources": profile.sources.insdc,
+            "features": {
+                "agent_curation_configured": bool(settings.openai_api_key and settings.openai_model)
+            },
         }
 
     @app.get("/api/v1/stats")
@@ -136,6 +140,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Content-Disposition": f'attachment; filename="fhrs-{profile.code.lower()}-samples.csv"'
             },
         )
+
+    @app.get("/api/v1/curation")
+    def curation_queue(
+        limit: int = Query(default=20, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict:
+        with sessions() as session:
+            return queue_payload(session, limit=limit, offset=offset)
+
+    @app.get("/api/v1/curation/{accession}")
+    def curation_detail(accession: str) -> dict:
+        with sessions() as session:
+            payload = curation_detail_payload(session, accession)
+            if payload is None:
+                raise HTTPException(status_code=404, detail="curation sample not found")
+            return payload
 
     @app.get("/api/v1/samples/{accession}")
     def sample_detail(accession: str) -> dict:
