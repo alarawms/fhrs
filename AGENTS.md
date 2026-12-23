@@ -15,6 +15,32 @@ file documents, update this file in the same commit.
 - Doctor (startup checks, N9): `.venv/bin/fhrs-doctor`
 - Stats read model rebuild (N6): `.venv/bin/fhrs-stats build`
 - Replay payloads locally after a parser change (N2): `.venv/bin/fhrs-harvest replay`
+- Tier-C LLM curation (N8): `.venv/bin/fhrs-curate --dry-run --limit 10`, review
+  the report, then drop `--dry-run` (add `--limit` caps per run). The LLM
+  proposes via an OpenAI-compatible endpoint (`FHRS_LLM_BASE_URL` /
+  `FHRS_LLM_API_KEY` / `FHRS_LLM_MODEL`; empty model = whatever the endpoint
+  serves, discovered via GET /models); code guards dispose; malformed or failed
+  LLM output fails safe to flag_for_review.
+
+## Curation overlays and the LLM proposer (N8)
+
+- Corrections are **overlays, never mutations** (owner directive): `resolve()`
+  records the event only; the sample row keeps its ingested state forever.
+  `effective_state()` (fhrs.curation.service) layers applied events in
+  resolution order at read time; guards evaluate the effective state, so an
+  approved sample cannot be re-approved and a human can hide it after.
+- Read paths are overlay-aware: the queue endpoint (raw curation AND no applied
+  overlay) and the public samples listing (raw public minus applied hide/reject
+  overlays) use anti-joins. The stats snapshot still raw-counts (N6) until the
+  KG read model lands.
+- `fhrs-curate` runs the proposer against the live queue: OpenAI-compatible
+  endpoint, temperature 0, per-run `--limit` cap, `--dry-run` report-first mode.
+  Every proposal passes through the code guards; violations are logged, not
+  applied. The original data never changes — the event log IS the correction.
+- `fhrs-rdf` exports the canonical model to Turtle in two planes (original +
+  corrections), never merged: `fhrs-rdf --out data/build/rdf`. Consumers layer
+  applied overlays over the original plane at query time (SPARQL pattern ships
+  with the gap reports).
 
 ## Curation API (N8 over HTTP)
 
