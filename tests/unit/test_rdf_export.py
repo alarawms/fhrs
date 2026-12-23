@@ -17,6 +17,7 @@ from fhrs.rdf.export import (
     export_samples,
     export_skos,
     export_source_events,
+    export_studies,
 )
 from fhrs.rdf.vocab import (
     INCLUSION_TIER,
@@ -27,6 +28,7 @@ from fhrs.rdf.vocab import (
     WAS_OVERLAY_OF,
     curation_event_uri,
     sample_uri,
+    study_uri,
 )
 
 TIER_C_ACCESSION = "SAMEA3330001"
@@ -124,3 +126,20 @@ def test_source_events_plane_parses(env, tmp_path):
     g = _parse(export_source_events(session, tmp_path / "rdf", limit=50))
     assert len(g) > 0
     assert list(g.objects(None, rdflib.URIRef(VOCAB + "payloadSha256")))
+
+
+def test_studies_plane_materializes_referenced_studies(env, tmp_path):
+    session, settings, geo = env
+    sample = session.scalar(
+        select(Sample).where(Sample.study_id.isnot(None)).order_by(Sample.id).limit(1)
+    )
+    assert sample is not None, "fixture corpus must contain a study-linked sample"
+    g = _parse(export_studies(session, tmp_path / "rdf"))
+    st_uri = rdflib.URIRef(study_uri(sample.study_id))
+    rdf_type = rdflib.URIRef("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    assert (st_uri, rdf_type, rdflib.URIRef(VOCAB + "Study")) in g
+    assert list(g.objects(st_uri, rdflib.URIRef("http://purl.org/dc/terms/identifier")))
+    # the sample plane's fhrs:study reference now resolves to a materialized entity
+    g2 = _parse(export_samples(session, tmp_path / "rdf2"))
+    s_uri = rdflib.URIRef(sample_uri(sample.canonical_accession))
+    assert (s_uri, rdflib.URIRef(VOCAB + "study"), st_uri) in g2

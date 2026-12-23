@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         export_samples,
         export_skos,
         export_source_events,
+        export_studies,
     )
     from fhrs.rules.geo import load_geo_context
 
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             written["samples"] = str(
                 export_samples(session, out, limit=args.samples_limit)
             )
+            written["studies"] = str(export_studies(session, out))
         if args.plane in ("corrections", "all"):
             written["overlays"] = str(export_curation_overlays(session, out))
         if args.plane in ("prov", "all"):

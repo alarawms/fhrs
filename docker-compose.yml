@@ -14,6 +14,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    restart: unless-stopped
 
   api:
     build: .
@@ -37,6 +38,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
 
   scheduler:
     # Stage-1 scheduled harvest: cycles every source, then sleeps. The image's

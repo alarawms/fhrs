@@ -139,6 +139,35 @@ def export_samples(session: Session, out_dir: Path, *, limit: int | None = None)
     return path
 
 
+def export_studies(session: Session, out_dir: Path) -> Path:
+    """Materialized Study entities — resolves the fhrs:study references the
+    sample plane emits (accession + title from the canonical studies table)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / "studies.ttl"
+    sub = (
+        select(Sample.study_id)
+        .where(Sample.study_id.isnot(None))
+        .distinct()
+        .subquery()
+    )
+    studies = session.scalars(
+        select(Study).where(Study.id.in_(sub)).order_by(Study.id)
+    ).all()
+    with path.open("w", encoding="utf-8") as fh:
+        fh.write(_HEADER)
+        fh.write("# Studies — materialized entities resolving sample fhrs:study refs\n\n")
+        for st in studies:
+            lines = [
+                f"<{study_uri(st.id)}>",
+                "    a fhrs:Study ;",
+                f"    rdfs:label {_lit(st.title or st.accession)} ;",
+                f"    dct:identifier {_lit(st.accession)} ;",
+                f"    fhrs:originalVisibility {_lit(st.visibility)} .",
+            ]
+            fh.write("\n".join(lines) + "\n\n")
+    return path
+
+
 def export_curation_overlays(session: Session, out_dir: Path) -> Path:
     """CORRECTION plane: curation events as overlay assertions (prov:Revision
     of the original sample). Applied events assert the transition; open events
@@ -200,7 +229,8 @@ def export_skos(geo, out_dir: Path, country_name: str) -> Path:
                 f"    skos:broader <{country_concept_uri()}> ;",
             ]
             if inst.aliases:
-                aliases = "; ".join(f"skos:altLabel {_lit(a)}" for a in inst.aliases[:10])
+                # cap raised 10→25 (2026-12-22): KAUST alone carries 12+ aliases
+                aliases = "; ".join(f"skos:altLabel {_lit(a)}" for a in inst.aliases[:25])
                 lines.append(f"    {aliases} ;")
             if inst.ror:
                 lines.append(f"    skos:exactMatch <{inst.ror}> ;")
