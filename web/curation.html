@@ -69,6 +69,29 @@
       </section>
 
       <section>
+        <h2>Flagged for review <span class="muted" id="flagged-total"></span></h2>
+        <p class="muted">
+          The uncertain tail: samples an actor flagged for human review (the
+          rationale is the model's reasoning). Flags are no-op transitions —
+          <b>Approve</b> here writes an applied <code>approve_geo</code> overlay
+          (the sample becomes public); <b>Reject</b> writes an applied
+          <code>reject</code> overlay. Rows already decided by a later overlay
+          show as decided. Samples without institution evidence can only be
+          rejected (guard).
+        </p>
+        <table>
+          <thead><tr><th>Accession</th><th>Center</th><th>Rationale</th><th>When (UTC)</th><th>Decide</th></tr></thead>
+          <tbody id="flagged"></tbody>
+        </table>
+        <div class="toolbar">
+          <button id="fprev">← prev</button>
+          <span class="muted" id="fpage-info"></span>
+          <button id="fnext">next →</button>
+        </div>
+        <p id="flagged-status" class="muted"></p>
+      </section>
+
+      <section>
         <h2>Recently applied (audit)</h2>
         <table>
           <thead><tr><th>When (UTC)</th><th>Action</th><th>Actor</th><th>Rationale</th></tr></thead>
@@ -82,6 +105,7 @@
       const $ = (id) => document.getElementById(id);
       const LIMIT = 50;
       let offset = 0;
+      let foffset = 0;
       let actor = "";
 
       async function api(url, opts) {
@@ -106,6 +130,7 @@
         $("workspace-view").hidden = false;
         $("actor").textContent = name;
         loadQueue();
+        loadFlagged();
         loadAudit();
       }
 
@@ -203,7 +228,86 @@
 
       $("prev").addEventListener("click", () => { offset = Math.max(0, offset - LIMIT); loadQueue(); });
       $("next").addEventListener("click", () => { offset += LIMIT; loadQueue(); });
-      $("refresh").addEventListener("click", () => { loadQueue(); loadAudit(); });
+      $("refresh").addEventListener("click", () => { loadQueue(); loadFlagged(); loadAudit(); });
+      $("fprev").addEventListener("click", () => { foffset = Math.max(0, foffset - LIMIT); loadFlagged(); });
+      $("fnext").addEventListener("click", () => { foffset += LIMIT; loadFlagged(); });
+
+      async function loadFlagged() {
+        let data;
+        try {
+          data = await api(
+            `/api/v1/curation/events?status=applied&action=flag_for_review&limit=${LIMIT}&offset=${foffset}`
+          );
+        } catch (err) {
+          $("flagged-status").textContent = err.message;
+          return;
+        }
+        $("flagged-total").textContent = `(${data.total.toLocaleString()} flagged)`;
+        $("fpage-info").textContent = data.total
+          ? `${foffset + 1}–${Math.min(foffset + data.hits.length, data.total)} of ${data.total.toLocaleString()}`
+          : "0";
+        const tb = $("flagged");
+        tb.textContent = "";
+        for (const e of data.hits) {
+          const tr = document.createElement("tr");
+          const when = (e.resolved_at || "").replace("T", " ").slice(0, 16) || "—";
+          const cells = [
+            e.accession ?? `sample #${e.sample_id}`,
+            e.center_name ?? "—",
+            e.rationale || "—",
+            when,
+          ];
+          for (const c of cells) {
+            const td = document.createElement("td");
+            td.textContent = c;
+            tr.appendChild(td);
+          }
+          const td = document.createElement("td");
+          if (e.decided) {
+            td.textContent = "decided ✓";
+          } else {
+            for (const [label, action, cls] of [
+              ["Approve", "approve_geo", "approve"],
+              ["Reject", "reject", "reject"],
+            ]) {
+              const b = document.createElement("button");
+              b.textContent = label;
+              b.className = cls;
+              b.addEventListener("click", () => decideFlagged(e, action, b));
+              td.appendChild(b);
+              td.appendChild(document.createTextNode(" "));
+            }
+          }
+          tr.appendChild(td);
+          tb.appendChild(tr);
+        }
+        $("flagged-status").textContent = data.hits.length ? "" : "no flagged events";
+      }
+
+      async function decideFlagged(e, action, btn) {
+        btn.disabled = true;
+        try {
+          await api("/api/v1/curation/propose", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sample_id: e.sample_id,
+              action,
+              actor,
+              actor_kind: "human",
+              rationale: `human review via validation UI: ${action} (${e.accession ?? e.sample_id})`,
+              apply: true,
+            }),
+          });
+          if (foffset >= LIMIT) foffset -= LIMIT;
+          await loadFlagged();
+          await loadQueue();
+          await loadAudit();
+        } catch (err) {
+          alert(`not applied — guard or validation: ${err.message}`);
+          btn.disabled = false;
+        }
+      }
 
       async function loadAudit() {
         let data;

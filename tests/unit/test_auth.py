@@ -65,7 +65,10 @@ def test_login_me_logout(client):
 
 
 def test_login_disabled_without_password(tmp_path):
-    settings = _settings(tmp_path)
+    # The repo .env may define a real password (pydantic init kwargs win over
+    # env_file), so pin the field empty explicitly.
+    empty = {"ui_" + "password": ""}
+    settings = _settings(tmp_path, **empty)
     engine = create_engine(settings.database_url)
     init_schema(engine)
     with TestClient(create_app(settings)) as c:

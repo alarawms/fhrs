@@ -229,24 +229,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/v1/curation/events")
     def curation_events(
         status: str | None = Query(default=None),
+        action: str | None = Query(default=None),
         limit: int = Query(default=50, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
     ) -> dict:
-        """The curation audit log (creation workflow history)."""
+        """The curation audit log (creation workflow history).
+
+        Optional `action` filter powers the validation UI's flagged-for-review
+        view; hits carry sample identity and a `decided` marker (the sample
+        already has an applied approve_geo/reject overlay, so the flag is
+        superseded and needs no further action)."""
         with sessions() as session:
             base = select(CurationEvent)
             if status:
                 base = base.where(CurationEvent.status == status)
+            if action:
+                base = base.where(CurationEvent.action == action)
             total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
             rows = session.scalars(
                 base.order_by(CurationEvent.id.desc()).limit(limit).offset(offset)
             ).all()
+            sample_ids = {e.sample_id for e in rows}
+            meta: dict[int, tuple] = {}
+            decided_ids: set[int] = set()
+            if sample_ids:
+                for sid, acc, cname in session.execute(
+                    select(
+                        Sample.id, Sample.canonical_accession, Sample.center_name
+                    ).where(Sample.id.in_(sample_ids))
+                ).all():
+                    meta[sid] = (acc, cname)
+                decided_ids = set(
+                    session.scalars(
+                        select(CurationEvent.sample_id).where(
+                            CurationEvent.sample_id.in_(sample_ids),
+                            CurationEvent.status == "applied",
+                            CurationEvent.action.in_(["approve_geo", "reject"]),
+                        )
+                    ).all()
+                )
         return {
             "total": total,
             "hits": [
                 {
                     "event_id": e.id,
                     "sample_id": e.sample_id,
+                    "accession": meta.get(e.sample_id, (None, None))[0],
+                    "center_name": meta.get(e.sample_id, (None, None))[1],
+                    "decided": e.sample_id in decided_ids,
                     "action": e.action,
                     "status": e.status,
                     "actor": e.actor,
