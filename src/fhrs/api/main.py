@@ -14,6 +14,7 @@ from fhrs.core.config import Settings, get_settings
 from fhrs.core.db import make_engine, make_session_factory
 from fhrs.core.models import CurationEvent, Sample, Study, Visibility
 from fhrs.curation.policy import ActorKind, AllowedAction
+from fhrs.curation.proposer import _MACHINE_FAILURE_RATIONALES
 from fhrs.curation.service import PolicyViolation
 from fhrs.curation.service import propose as propose_curation
 from fhrs.curation.service import resolve as resolve_curation
@@ -243,6 +244,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def curation_events(
         status: str | None = Query(default=None),
         action: str | None = Query(default=None),
+        judgment_only: bool = Query(default=False),
         limit: int = Query(default=50, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
     ) -> dict:
@@ -259,6 +261,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 base = base.where(CurationEvent.status == status)
             if action:
                 base = base.where(CurationEvent.action == action)
+            if judgment_only:
+                # The flagged view is the human review list: exclude transient
+                # machine-failure flags (same predicate as the queue anti-join).
+                base = base.where(
+                    CurationEvent.rationale.notin_(_MACHINE_FAILURE_RATIONALES),
+                    CurationEvent.rationale.notlike("llm call failed:%"),
+                )
             total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
             rows = session.scalars(
                 base.order_by(CurationEvent.id.desc()).limit(limit).offset(offset)

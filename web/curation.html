@@ -76,8 +76,11 @@
       <section>
         <h2>Flagged for review <span class="muted" id="flagged-total"></span></h2>
         <p class="muted">
-          The uncertain tail: samples an actor flagged for human review (the
-          rationale is the model's reasoning). Flags are no-op transitions —
+          The uncertain tail: samples flagged for human review (rationale =
+          the model's reasoning or an escalation notice). Transient
+          machine-failure flags are excluded; persistent failures are
+          escalated here automatically after repeated LLM failures. Flags are
+          no-op transitions —
           <b>Approve</b> here writes an applied <code>approve_geo</code> overlay
           (the sample becomes public); <b>Reject</b> writes an applied
           <code>reject</code> overlay. Rows already decided by a later overlay
@@ -340,7 +343,7 @@
         let data;
         try {
           data = await api(
-            `/api/v1/curation/events?status=applied&action=flag_for_review&limit=${LIMIT}&offset=${foffset}`
+            `/api/v1/curation/events?status=applied&action=flag_for_review&judgment_only=1&limit=${LIMIT}&offset=${foffset}`
           );
         } catch (err) {
           $("flagged-status").textContent = err.message;

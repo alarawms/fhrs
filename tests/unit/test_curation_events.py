@@ -119,3 +119,26 @@ def test_events_filter_and_enrichment(client):
     d = client.get("/api/v1/curation/events?action=approve_geo").json()
     assert d["total"] == 1
     assert d["hits"][0]["actor"] == "owner"
+
+    # judgment_only excludes transient machine-failure flags (the flagged view
+    # is the human review list, not the infrastructure-noise log)
+    r = client.post(
+        "/api/v1/curation/propose",
+        json={
+            "sample_id": 1,
+            "action": "flag_for_review",
+            "actor": "model",
+            "actor_kind": "agent",
+            "rationale": "llm returned empty content",
+            "apply": True,
+        },
+    )
+    assert r.status_code == 200
+
+    d = client.get("/api/v1/curation/events?action=flag_for_review").json()
+    assert d["total"] == 2
+    d = client.get(
+        "/api/v1/curation/events?action=flag_for_review&judgment_only=1"
+    ).json()
+    assert d["total"] == 1
+    assert d["hits"][0]["rationale"] == "test flag"
