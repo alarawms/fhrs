@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:11434/v1"
     llm_api_key: str = "not-needed"
     llm_model: str = ""
+    # Deterministic pre-LLM resolution for unambiguous institution evidence
+    # (fast path); FHRS_CURATION_FAST_PATH=false forces every sample through
+    # the LLM proposer.
+    curation_fast_path: bool = True
 
     @field_validator("country_code")
     @classmethod

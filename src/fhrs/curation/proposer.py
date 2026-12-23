@@ -23,7 +23,7 @@ from fhrs.core.models import Sample, Visibility
 from fhrs.curation.policy import AllowedAction, ActorKind
 from fhrs.curation.service import PolicyViolation
 from fhrs.curation.service import propose as propose_curation
-from fhrs.rules.geo import GeoContext, load_geo_context
+from fhrs.rules.geo import GeoContext, load_geo_context, match_institutions
 
 # The only actions an LLM may propose. HIDE/UNHIDE stay human-only by policy.
 _LLM_ACTIONS = frozenset({"approve_geo", "reject", "flag_for_review"})
@@ -152,6 +152,36 @@ Does the center evidence support {country_name} provenance? Reply with JSON only
     ]
 
 
+def fast_path_decision(sample: Sample, geo: GeoContext) -> Decision | None:
+    """Deterministic pre-LLM resolution for unambiguous institution evidence.
+
+    Fires only when every evidence rule is the strong 'institution' rule, the
+    center_name uniquely matches exactly one profiled institution, and that
+    institution is country_check=False (distinctive alias — the ingest labeler
+    treats country_check=True matches as hint-only). Everything else returns
+    None and goes to the LLM: ambiguous, unmatched, hint-only, hint-grade, or
+    evidence-free samples. The decision passes through the same guards as any
+    LLM proposal (N8); it is a lookup, not a bypass.
+    """
+    rules = {e.get("rule", "") for e in (sample.evidence or []) if e.get("rule")}
+    if not rules or not rules <= {"institution"}:
+        return None
+    name = (sample.center_name or "").strip()
+    if not name:
+        return None
+    hits = match_institutions(name, geo)
+    if len(hits) != 1:
+        return None
+    inst = hits[0]
+    if inst.country_check:
+        return None  # hint-grade alias: LLM judgment
+    return Decision(
+        action=AllowedAction.APPROVE_GEO,
+        confidence=1.0,
+        rationale=f"fast-path: {name!r} uniquely matches institution {inst.name!r}",
+    )
+
+
 def verify_sample(
     sample: Sample,
     geo: GeoContext,
@@ -194,13 +224,19 @@ def run_curate(
         "dry_run": dry_run,
         "model": model,
         "llm_failures": 0,
+        "fast_path": 0,
         "decisions": {},
         "guard_violations": [],
     }
+    fast_path_enabled = settings.curation_fast_path
     for s in samples:
-        decision = verify_sample(s, geo, settings, country_name, model=model)
-        if decision.malformed:
-            report["llm_failures"] += 1
+        decision = fast_path_decision(s, geo) if fast_path_enabled else None
+        if decision is not None:
+            report["fast_path"] += 1
+        else:
+            decision = verify_sample(s, geo, settings, country_name, model=model)
+            if decision.malformed:
+                report["llm_failures"] += 1
         if dry_run:
             report["decisions"][s.canonical_accession] = {
                 "action": decision.action.value,

@@ -112,15 +112,30 @@ def point_in_country(lat: float, lon: float, ctx: GeoContext) -> Literal["land",
     return None
 
 
-def match_institution(text: str | None, ctx: GeoContext) -> Institution | None:
+def match_institutions(text: str | None, ctx: GeoContext) -> tuple[Institution, ...]:
+    """All distinct institutions whose name/aliases match `text`, in profile
+    order. A single hit with country_check=False is strong evidence: the
+    ingest labeler downgrades country_check=True matches to
+    'institution_hint_only' (rules/inclusion.py)."""
     if not text:
-        return None
+        return ()
     hay = _norm(text)
+    hits: list[Institution] = []
+    seen: set[str] = set()
     for inst in ctx.institutions:
+        if inst.name in seen:
+            continue
         for alias in inst.aliases:
             a = _norm(alias)
             # short all-caps aliases (KSU, KAU, NEOM) must match as whole words
             pattern = rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])" if len(a) <= 6 else re.escape(a)
             if re.search(pattern, hay):
-                return inst
-    return None
+                hits.append(inst)
+                seen.add(inst.name)
+                break
+    return tuple(hits)
+
+
+def match_institution(text: str | None, ctx: GeoContext) -> Institution | None:
+    hits = match_institutions(text, ctx)
+    return hits[0] if hits else None

@@ -37,6 +37,14 @@ file documents, update this file in the same commit.
   endpoint, temperature 0, per-run `--limit` cap, `--dry-run` report-first mode.
   Every proposal passes through the code guards; violations are logged, not
   applied. The original data never changes — the event log IS the correction.
+- **Deterministic fast path** (on by default; `FHRS_CURATION_FAST_PATH=false`
+  disables): a sample whose evidence rules are all the strong `institution`
+  rule and whose `center_name` uniquely matches one profiled institution with
+  `country_check=False` resolves to `approve_geo` with **no LLM call** — same
+  guards, same overlay events, same frozen originals. Ambiguous, unmatched,
+  hint-only (`institution_hint_only`) and hint-grade matches still go to the
+  LLM. The LLM's job is judgment on ambiguity, not dictionary lookup; this
+  clears ~97% of the live Tier-C queue at DB speed.
 - `fhrs-rdf` exports the canonical model to Turtle in two planes (original +
   corrections), never merged: `fhrs-rdf --out data/build/rdf`. Consumers layer
   applied overlays over the original plane at query time (SPARQL pattern ships

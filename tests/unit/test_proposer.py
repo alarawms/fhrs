@@ -31,6 +31,7 @@ def env(tmp_path, geo, registry):
         database_url=f"sqlite:///{db}",
         payload_dir=tmp_path / "payloads",
         numbers_out=tmp_path / "numbers.json",
+        curation_fast_path=False,  # LLM-path tests; fast path has its own below
     )
     engine = create_engine(settings.database_url)
     init_schema(engine)
@@ -189,6 +190,80 @@ def test_overlays_accumulate_and_guards_see_effective(env):
     session.commit()
     assert effective_state(session, sample) == ("hidden", False)
     assert sample.visibility == "curation"  # original never mutated
+
+
+def test_fast_path_resolves_without_llm(env, monkeypatch):
+    """Unambiguous strong institution evidence resolves deterministically; the
+    LLM is never called for those samples."""
+    session, settings, geo = env
+    settings = settings.model_copy(update={"curation_fast_path": True})
+    strong_inst = next(i for i in geo.institutions if not i.country_check)
+    alias = strong_inst.aliases[0]
+    calls: list = []
+
+    def _llm(s, m, **k):
+        calls.append(m)
+        return _json("flag_for_review", "llm fallback")
+
+    monkeypatch.setattr(proposer, "chat", _llm)
+    fp = Sample(
+        canonical_accession="SAMEA9999001",
+        tier="C",
+        visibility="curation",
+        center_name=alias,
+        evidence=[{"rule": "institution"}],
+        lat=24.7,
+        lon=46.7,
+        needs_geo_curation=True,
+    )
+    session.add(fp)
+    session.flush()
+    report = run_curate(session, settings, geo, "Saudi Arabia", limit=500)
+    assert report["fast_path"] >= 1
+    # exactly the non-fast-path samples reached the LLM
+    assert len(calls) == report["requested"] - report["fast_path"]
+    ev = session.scalar(
+        select(CurationEvent)
+        .where(CurationEvent.sample_id == fp.id)
+        .order_by(CurationEvent.id.desc())
+    )
+    assert ev is not None and ev.rationale.startswith("fast-path:")
+    assert fp.visibility == "curation"  # original frozen
+
+
+def test_fast_path_gates(env):
+    """Gates: strong unique match fires; hint-only rules, hint-grade
+    institutions, no match, empty center, and evidence-free samples do not."""
+    session, settings, geo = env
+    from fhrs.curation.policy import AllowedAction as AA
+    from fhrs.curation.proposer import fast_path_decision
+
+    hint_inst = next(i for i in geo.institutions if i.country_check)
+    strong_inst = next(i for i in geo.institutions if not i.country_check)
+    alias = strong_inst.aliases[0]
+
+    strong = Sample(canonical_accession="X1", center_name=alias,
+                    evidence=[{"rule": "institution"}])
+    assert fast_path_decision(strong, geo).action is AA.APPROVE_GEO
+
+    hint = Sample(canonical_accession="X2", center_name=hint_inst.aliases[0],
+                  evidence=[{"rule": "institution"}])
+    assert fast_path_decision(hint, geo) is None  # hint-grade institution
+
+    hint_rule = Sample(canonical_accession="X3", center_name=alias,
+                       evidence=[{"rule": "institution_hint_only"}])
+    assert fast_path_decision(hint_rule, geo) is None
+
+    no_match = Sample(canonical_accession="X4", center_name="zzz no match 98765",
+                      evidence=[{"rule": "institution"}])
+    assert fast_path_decision(no_match, geo) is None
+
+    empty = Sample(canonical_accession="X5", center_name="  ",
+                   evidence=[{"rule": "institution"}])
+    assert fast_path_decision(empty, geo) is None
+
+    no_evidence = Sample(canonical_accession="X6", center_name=alias, evidence=[])
+    assert fast_path_decision(no_evidence, geo) is None
 
 
 def test_resolve_model_follows_the_endpoint(monkeypatch, tmp_path):
