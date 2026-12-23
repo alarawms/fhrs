@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from fhrs.core.config import Settings, get_settings
 from fhrs.core.db import make_engine, make_session_factory
-from fhrs.core.models import CurationEvent, Sample, Visibility
+from fhrs.core.models import CurationEvent, Sample, Study, Visibility
 from fhrs.curation.policy import ActorKind, AllowedAction
 from fhrs.curation.service import PolicyViolation
 from fhrs.curation.service import propose as propose_curation
@@ -63,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "branding": profile.branding.model_dump(),
             "tiers": profile.footprint.tiers,
             "sources": profile.sources.insdc,
+            "kg_sparql_url": settings.kg_sparql_url,
         }
 
     @app.get("/api/v1/stats")
@@ -138,6 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             .exists()
         )
+        study_acc: dict[int, str] = {}
         with sessions() as session:
             base = select(Sample).where(
                 Sample.visibility == Visibility.curation.value,
@@ -149,6 +151,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             rows = session.scalars(
                 base.order_by(Sample.id).limit(limit).offset(offset)
             ).all()
+            study_ids = {s.study_id for s in rows if s.study_id}
+            if study_ids:
+                for sid, sacc in session.execute(
+                    select(Study.id, Study.accession).where(Study.id.in_(study_ids))
+                ).all():
+                    study_acc[sid] = sacc
         return {
             "total": total,
             "hits": [
@@ -160,8 +168,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "evidence_rules": sorted(
                         {e.get("rule", "") for e in (s.evidence or []) if e.get("rule")}
                     ),
+                    "evidence": s.evidence,
                     "center_name": s.center_name,
                     "scientific_name": s.scientific_name,
+                    "lat": s.lat,
+                    "lon": s.lon,
+                    "collection_date": s.collection_date,
+                    "study_accession": study_acc.get(s.study_id) if s.study_id else None,
                 }
                 for s in rows
             ],
@@ -239,6 +252,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         view; hits carry sample identity and a `decided` marker (the sample
         already has an applied approve_geo/reject overlay, so the flag is
         superseded and needs no further action)."""
+        study_acc: dict[int, str] = {}
         with sessions() as session:
             base = select(CurationEvent)
             if status:
@@ -250,15 +264,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 base.order_by(CurationEvent.id.desc()).limit(limit).offset(offset)
             ).all()
             sample_ids = {e.sample_id for e in rows}
-            meta: dict[int, tuple] = {}
+            meta: dict[int, dict] = {}
             decided_ids: set[int] = set()
             if sample_ids:
-                for sid, acc, cname in session.execute(
+                study_ids: set[int] = set()
+                for sid, acc, cname, lat, lon, cdate, evid, stid in session.execute(
                     select(
-                        Sample.id, Sample.canonical_accession, Sample.center_name
+                        Sample.id,
+                        Sample.canonical_accession,
+                        Sample.center_name,
+                        Sample.lat,
+                        Sample.lon,
+                        Sample.collection_date,
+                        Sample.evidence,
+                        Sample.study_id,
                     ).where(Sample.id.in_(sample_ids))
                 ).all():
-                    meta[sid] = (acc, cname)
+                    meta[sid] = {
+                        "accession": acc,
+                        "center_name": cname,
+                        "lat": lat,
+                        "lon": lon,
+                        "collection_date": cdate,
+                        "evidence": evid,
+                        "study_id": stid,
+                    }
+                    if stid:
+                        study_ids.add(stid)
+                if study_ids:
+                    for stid, sacc in session.execute(
+                        select(Study.id, Study.accession).where(Study.id.in_(study_ids))
+                    ).all():
+                        study_acc[stid] = sacc
                 decided_ids = set(
                     session.scalars(
                         select(CurationEvent.sample_id).where(
@@ -268,14 +305,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         )
                     ).all()
                 )
-        return {
-            "total": total,
-            "hits": [
+        hits = []
+        for e in rows:
+            m = meta.get(e.sample_id, {})
+            hits.append(
                 {
                     "event_id": e.id,
                     "sample_id": e.sample_id,
-                    "accession": meta.get(e.sample_id, (None, None))[0],
-                    "center_name": meta.get(e.sample_id, (None, None))[1],
+                    "accession": m.get("accession"),
+                    "center_name": m.get("center_name"),
+                    "lat": m.get("lat"),
+                    "lon": m.get("lon"),
+                    "collection_date": m.get("collection_date"),
+                    "evidence": m.get("evidence"),
+                    "study_accession": study_acc.get(m.get("study_id")),
                     "decided": e.sample_id in decided_ids,
                     "action": e.action,
                     "status": e.status,
@@ -283,9 +326,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "rationale": e.rationale,
                     "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
                 }
-                for e in rows
-            ],
-        }
+            )
+        return {"total": total, "hits": hits}
 
     # --- Curation UI auth (web/curation.html) --------------------------------
     # The write endpoints stay open for tailnet automation by design (the

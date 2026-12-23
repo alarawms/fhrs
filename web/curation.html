@@ -6,13 +6,13 @@
     <title>FHRS · Curation validation</title>
     <style>
       :root { color-scheme: light dark; }
-      body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 2rem 1rem 4rem; }
+      body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 2rem 1rem 4rem; }
       header { border-bottom: 2px solid currentColor; margin-bottom: 1.5rem; }
       .mark { font-weight: 700; font-size: .9rem; letter-spacing: .08em; opacity: .7; }
       h1 { margin: .2rem 0; font-size: 1.5rem; }
       h2 { font-size: 1.05rem; }
       table { border-collapse: collapse; width: 100%; margin-top: .5rem; font-size: .85rem; }
-      td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+      td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); vertical-align: top; }
       button { font: inherit; padding: .15rem .6rem; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; cursor: pointer; }
       button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
       .approve { border-color: color-mix(in srgb, green 55%, transparent); }
@@ -24,6 +24,7 @@
       .who { float: right; font-size: .85rem; opacity: .75; }
       section { margin-top: 2rem; }
       code { font-size: .85em; }
+      a { color: inherit; }
     </style>
   </head>
   <body>
@@ -50,13 +51,17 @@
       <section>
         <h2>Validation queue <span class="muted" id="queue-total"></span></h2>
         <p class="muted">
-          Samples awaiting a decision. <b>Approve</b> writes an applied
-          <code>approve_geo</code> overlay (the sample becomes public); <b>Reject</b>
-          writes an applied <code>reject</code> overlay. The same code guards run
-          server-side (N8); violations are shown, never applied.
+          Samples awaiting a decision. Every accession links to its ENA/BioSamples
+          record; coordinates open a map; the study accession links to the ENA
+          study; <b>kg</b> describes the sample's RDF record in the knowledge graph.
+          The Center column shows the raw string and the institution it matched.
+          <b>Approve</b> writes an applied <code>approve_geo</code> overlay (the
+          sample becomes public); <b>Reject</b> writes an applied <code>reject</code>
+          overlay. The same code guards run server-side (N8); violations are shown,
+          never applied.
         </p>
         <table>
-          <thead><tr><th>Accession</th><th>Tier</th><th>Center</th><th>Species</th><th>Evidence</th><th>Decide</th></tr></thead>
+          <thead><tr><th>Accession</th><th>Tier</th><th>Center → matched</th><th>Species</th><th>Coords</th><th>Context</th><th>Decide</th></tr></thead>
           <tbody id="queue"></tbody>
         </table>
         <div class="toolbar">
@@ -77,10 +82,11 @@
           (the sample becomes public); <b>Reject</b> writes an applied
           <code>reject</code> overlay. Rows already decided by a later overlay
           show as decided. Samples without institution evidence can only be
-          rejected (guard).
+          rejected (guard). Accession, coordinates, study and KG links behave as
+          in the queue.
         </p>
         <table>
-          <thead><tr><th>Accession</th><th>Center</th><th>Rationale</th><th>When (UTC)</th><th>Decide</th></tr></thead>
+          <thead><tr><th>Accession</th><th>Center → matched</th><th>Rationale</th><th>When (UTC)</th><th>Context</th><th>Decide</th></tr></thead>
           <tbody id="flagged"></tbody>
         </table>
         <div class="toolbar">
@@ -107,6 +113,103 @@
       let offset = 0;
       let foffset = 0;
       let actor = "";
+      let kgUrl = "";
+
+      // --- record links (validation context) --------------------------------
+      const FHRS_SAMPLE_URI = (acc) =>
+        `https://fhrs.alarawms.com/id/sample/${encodeURIComponent(acc)}`;
+      const enaLink = (acc) =>
+        `https://www.ebi.ac.uk/ena/browser/view/${encodeURIComponent(acc)}`;
+      const mapLink = (lat, lon) =>
+        `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=12/${lat}/${lon}`;
+      const kgLink = (acc) =>
+        kgUrl
+          ? `${kgUrl}?query=${encodeURIComponent(`DESCRIBE <${FHRS_SAMPLE_URI(acc)}>`)}`
+          : null;
+
+      // First institution evidence entry's matched institution (raw → matched
+      // is the core of an institution/geo decision).
+      function matchedInst(evidence) {
+        if (!Array.isArray(evidence)) return "";
+        for (const e of evidence) {
+          if (e && (e.rule === "institution" || e.rule === "institution_hint_only") && e.matched) {
+            return e.matched;
+          }
+        }
+        return "";
+      }
+
+      function plainCell(tr, text) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        tr.appendChild(td);
+        return td;
+      }
+
+      function linkCell(tr, text, href, title) {
+        const td = document.createElement("td");
+        if (href) {
+          const a = document.createElement("a");
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.textContent = text;
+          if (title) a.title = title;
+          td.appendChild(a);
+        } else {
+          td.textContent = text;
+        }
+        tr.appendChild(td);
+        return td;
+      }
+
+      // Center cell: raw string with the matched institution underneath.
+      function centerCell(tr, raw, matched) {
+        const td = document.createElement("td");
+        td.textContent = raw ?? "—";
+        if (matched && matched !== raw) {
+          const sub = document.createElement("div");
+          sub.className = "muted";
+          sub.textContent = "→ " + matched;
+          td.appendChild(sub);
+        }
+        tr.appendChild(td);
+      }
+
+      // Context cell: collection date · map · study accession · KG describe link.
+      function contextCell(tr, h) {
+        const td = document.createElement("td");
+        let first = true;
+        const add = (text) => {
+          if (!first) td.appendChild(document.createTextNode(" · "));
+          td.appendChild(document.createTextNode(text));
+          first = false;
+        };
+        const addLink = (text, href, title) => {
+          if (!first) td.appendChild(document.createTextNode(" · "));
+          const a = document.createElement("a");
+          a.href = href;
+          a.target = "_blank";
+          a.rel = "noopener";
+          a.textContent = text;
+          if (title) a.title = title;
+          td.appendChild(a);
+          first = false;
+        };
+        if (h.collection_date) add(String(h.collection_date));
+        if (h.lat != null && h.lon != null) {
+          addLink("map", mapLink(h.lat, h.lon), "coordinates on OpenStreetMap");
+        }
+        if (h.study_accession) {
+          addLink(h.study_accession, enaLink(h.study_accession), "ENA study record");
+        }
+        if (h.accession) {
+          const kg = kgLink(h.accession);
+          if (kg) addLink("kg", kg, "DESCRIBE this sample's RDF record in the KG");
+        }
+        if (first) td.textContent = "—";
+        tr.appendChild(td);
+      }
 
       async function api(url, opts) {
         const res = await fetch(url, { credentials: "same-origin", ...opts });
@@ -173,15 +276,16 @@
         tb.textContent = "";
         for (const h of data.hits) {
           const tr = document.createElement("tr");
-          const cells = [
-            h.accession, h.tier, h.center_name ?? "—", h.scientific_name ?? "—",
-            (h.evidence_rules || []).join(", ") || "—",
-          ];
-          for (const c of cells) {
-            const td = document.createElement("td");
-            td.textContent = c;
-            tr.appendChild(td);
+          linkCell(tr, h.accession, enaLink(h.accession), "ENA/BioSamples record");
+          plainCell(tr, h.tier);
+          centerCell(tr, h.center_name, matchedInst(h.evidence));
+          plainCell(tr, h.scientific_name ?? "—");
+          if (h.lat != null && h.lon != null) {
+            plainCell(tr, `${Number(h.lat).toFixed(3)}, ${Number(h.lon).toFixed(3)}`);
+          } else {
+            plainCell(tr, "—");
           }
+          contextCell(tr, h);
           const td = document.createElement("td");
           for (const [label, action, cls] of [
             ["Approve", "approve_geo", "approve"],
@@ -250,18 +354,17 @@
         tb.textContent = "";
         for (const e of data.hits) {
           const tr = document.createElement("tr");
-          const when = (e.resolved_at || "").replace("T", " ").slice(0, 16) || "—";
-          const cells = [
+          linkCell(
+            tr,
             e.accession ?? `sample #${e.sample_id}`,
-            e.center_name ?? "—",
-            e.rationale || "—",
-            when,
-          ];
-          for (const c of cells) {
-            const td = document.createElement("td");
-            td.textContent = c;
-            tr.appendChild(td);
-          }
+            e.accession ? enaLink(e.accession) : null,
+            "ENA/BioSamples record"
+          );
+          centerCell(tr, e.center_name, matchedInst(e.evidence));
+          plainCell(tr, e.rationale || "—");
+          const when = (e.resolved_at || "").replace("T", " ").slice(0, 16) || "—";
+          plainCell(tr, when);
+          contextCell(tr, e);
           const td = document.createElement("td");
           if (e.decided) {
             td.textContent = "decided ✓";
@@ -339,6 +442,7 @@
           const mark = `FHRS · ${config.country_code} · CURATION`;
           $("mark").textContent = mark;
           $("mark-login").textContent = mark;
+          kgUrl = config.kg_sparql_url || "";
         } catch {}
         try {
           const me = await api("/api/v1/auth/me");

@@ -104,6 +104,9 @@ class Settings(BaseSettings):
     # actor name its writes are attributed to. Empty password = login disabled.
     ui_password: str = ""
     ui_actor: str = "ui-owner"
+    # SPARQL endpoint of the KG store — the validation UI builds per-record
+    # DESCRIBE links against it (env: FHRS_KG_SPARQL_URL).
+    kg_sparql_url: str = "http://100.123.139.125:3033/ksadb/sparql"
 
     @field_validator("country_code")
     @classmethod

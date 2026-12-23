@@ -1,4 +1,5 @@
-"""Events endpoint: action filter, sample-identity enrichment, decided marker."""
+"""Events/queue endpoints: action filter, sample-identity enrichment, decided
+marker, and the validation-UI context fields (coords, evidence, study accession)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from sqlalchemy import create_engine
 from fhrs.api.main import create_app
 from fhrs.core.config import Settings
 from fhrs.core.db import init_schema, make_session_factory
-from fhrs.core.models import Sample
+from fhrs.core.models import Sample, Study
 
 
 def _settings(tmp_path, **kw):
@@ -27,16 +28,28 @@ def client(tmp_path):
     init_schema(engine)
     sessions = make_session_factory(engine)
     with sessions() as s:
+        study = Study(accession="PRJNA9999999", title="Test study")
+        s.add(study)
+        s.flush()
         s.add(
             Sample(
                 canonical_accession="SAMEA9999100",
                 tier="C",
                 visibility="curation",
+                study_id=study.id,
                 center_name="King Abdulaziz City for Science and Technology",
                 scientific_name="Staphylococcus aureus",
-                evidence=[{"rule": "institution"}],
+                evidence=[
+                    {
+                        "rule": "institution",
+                        "field": "center_name",
+                        "value": "KACST",
+                        "matched": "King Abdulaziz City for Science and Technology",
+                    }
+                ],
                 lat=24.7,
                 lon=46.7,
+                collection_date="2020",
                 needs_geo_curation=True,
             )
         )
@@ -44,6 +57,17 @@ def client(tmp_path):
     with TestClient(create_app(settings)) as c:
         yield c
     engine.dispose()
+
+
+def test_queue_hits_carry_validation_context(client):
+    d = client.get("/api/v1/curation/queue?tier=C&limit=10").json()
+    assert d["total"] == 1
+    h = d["hits"][0]
+    assert h["accession"] == "SAMEA9999100"
+    assert h["lat"] == 24.7 and h["lon"] == 46.7
+    assert h["collection_date"] == "2020"
+    assert h["study_accession"] == "PRJNA9999999"
+    assert h["evidence"][0]["matched"].startswith("King Abdulaziz")
 
 
 def test_events_filter_and_enrichment(client):
@@ -67,6 +91,10 @@ def test_events_filter_and_enrichment(client):
     hit = d["hits"][0]
     assert hit["accession"] == "SAMEA9999100"
     assert hit["center_name"].startswith("King Abdulaziz")
+    assert hit["lat"] == 24.7
+    assert hit["collection_date"] == "2020"
+    assert hit["study_accession"] == "PRJNA9999999"
+    assert hit["evidence"][0]["rule"] == "institution"
     assert hit["decided"] is False
 
     # human approves the flagged sample → flag becomes superseded
