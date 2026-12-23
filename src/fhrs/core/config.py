@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     # (fast path); FHRS_CURATION_FAST_PATH=false forces every sample through
     # the LLM proposer.
     curation_fast_path: bool = True
+    # Curation validation UI (web/curation.html): login password + the human
+    # actor name its writes are attributed to. Empty password = login disabled.
+    ui_password: str = ""
+    ui_actor: str = "ui-owner"
 
     @field_validator("country_code")
     @classmethod

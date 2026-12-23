@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FHRS · Curation validation</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 2rem 1rem 4rem; }
+      header { border-bottom: 2px solid currentColor; margin-bottom: 1.5rem; }
+      .mark { font-weight: 700; font-size: .9rem; letter-spacing: .08em; opacity: .7; }
+      h1 { margin: .2rem 0; font-size: 1.5rem; }
+      h2 { font-size: 1.05rem; }
+      table { border-collapse: collapse; width: 100%; margin-top: .5rem; font-size: .85rem; }
+      td, th { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+      button { font: inherit; padding: .15rem .6rem; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; cursor: pointer; }
+      button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+      .approve { border-color: color-mix(in srgb, green 55%, transparent); }
+      .reject { border-color: color-mix(in srgb, red 55%, transparent); }
+      input { font: inherit; padding: .35rem .5rem; border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: transparent; }
+      .muted { opacity: .7; font-size: .85rem; }
+      .error { color: crimson; }
+      .toolbar { display: flex; gap: .5rem; align-items: center; margin-top: .5rem; flex-wrap: wrap; }
+      .who { float: right; font-size: .85rem; opacity: .75; }
+      section { margin-top: 2rem; }
+      code { font-size: .85em; }
+    </style>
+  </head>
+  <body>
+    <div id="login-view" hidden>
+      <header>
+        <div class="mark" id="mark-login">FHRS · CURATION</div>
+        <h1>Sign in</h1>
+      </header>
+      <p class="muted">Curation validation workspace. Approvals are written as overlay events — the original data is never mutated.</p>
+      <form id="login-form">
+        <input type="password" id="password" placeholder="password" autocomplete="current-password" required />
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="login-error" class="error" hidden></p>
+    </div>
+
+    <div id="workspace-view" hidden>
+      <header>
+        <div class="mark" id="mark">FHRS · CURATION</div>
+        <h1>Curation validation</h1>
+        <span class="who"><span id="actor"></span> · <a href="#" id="logout">sign out</a></span>
+      </header>
+
+      <section>
+        <h2>Validation queue <span class="muted" id="queue-total"></span></h2>
+        <p class="muted">
+          Samples awaiting a decision. <b>Approve</b> writes an applied
+          <code>approve_geo</code> overlay (the sample becomes public); <b>Reject</b>
+          writes an applied <code>reject</code> overlay. The same code guards run
+          server-side (N8); violations are shown, never applied.
+        </p>
+        <table>
+          <thead><tr><th>Accession</th><th>Tier</th><th>Center</th><th>Species</th><th>Evidence</th><th>Decide</th></tr></thead>
+          <tbody id="queue"></tbody>
+        </table>
+        <div class="toolbar">
+          <button id="prev">← prev</button>
+          <span class="muted" id="page-info"></span>
+          <button id="next">next →</button>
+          <button id="refresh">refresh</button>
+        </div>
+        <p id="queue-status" class="muted"></p>
+      </section>
+
+      <section>
+        <h2>Recently applied (audit)</h2>
+        <table>
+          <thead><tr><th>When (UTC)</th><th>Action</th><th>Actor</th><th>Rationale</th></tr></thead>
+          <tbody id="audit"></tbody>
+        </table>
+        <p class="muted" id="audit-status"></p>
+      </section>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const LIMIT = 50;
+      let offset = 0;
+      let actor = "";
+
+      async function api(url, opts) {
+        const res = await fetch(url, { credentials: "same-origin", ...opts });
+        if (res.status === 401) { showLogin(); throw new Error("signed out"); }
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try { detail = JSON.stringify(await res.json()); } catch {}
+          throw new Error(detail);
+        }
+        return res.json();
+      }
+
+      function showLogin() {
+        $("login-view").hidden = false;
+        $("workspace-view").hidden = true;
+      }
+
+      function showWorkspace(name) {
+        actor = name;
+        $("login-view").hidden = true;
+        $("workspace-view").hidden = false;
+        $("actor").textContent = name;
+        loadQueue();
+        loadAudit();
+      }
+
+      $("login-form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        $("login-error").hidden = true;
+        try {
+          const res = await fetch("/api/v1/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: $("password").value }),
+          });
+          if (!res.ok) {
+            $("login-error").textContent =
+              res.status === 403 ? "UI auth is not configured on the server" : "invalid password";
+            $("login-error").hidden = false;
+            return;
+          }
+          const me = await api("/api/v1/auth/me");
+          showWorkspace(me.actor);
+        } catch (err) {
+          $("login-error").textContent = err.message;
+          $("login-error").hidden = false;
+        }
+      });
+
+      $("logout").addEventListener("click", async (ev) => {
+        ev.preventDefault();
+        await api("/api/v1/auth/logout", { method: "POST" });
+        showLogin();
+      });
+
+      async function loadQueue() {
+        const data = await api(`/api/v1/curation/queue?tier=C&limit=${LIMIT}&offset=${offset}`);
+        $("queue-total").textContent = `(${data.total.toLocaleString()} pending)`;
+        $("page-info").textContent = data.total
+          ? `${offset + 1}–${Math.min(offset + data.hits.length, data.total)} of ${data.total.toLocaleString()}`
+          : "0";
+        const tb = $("queue");
+        tb.textContent = "";
+        for (const h of data.hits) {
+          const tr = document.createElement("tr");
+          const cells = [
+            h.accession, h.tier, h.center_name ?? "—", h.scientific_name ?? "—",
+            (h.evidence_rules || []).join(", ") || "—",
+          ];
+          for (const c of cells) {
+            const td = document.createElement("td");
+            td.textContent = c;
+            tr.appendChild(td);
+          }
+          const td = document.createElement("td");
+          for (const [label, action, cls] of [
+            ["Approve", "approve_geo", "approve"],
+            ["Reject", "reject", "reject"],
+          ]) {
+            const b = document.createElement("button");
+            b.textContent = label;
+            b.className = cls;
+            b.addEventListener("click", () => decide(h, action, b));
+            td.appendChild(b);
+            td.appendChild(document.createTextNode(" "));
+          }
+          tr.appendChild(td);
+          tb.appendChild(tr);
+        }
+        $("queue-status").textContent = data.hits.length
+          ? ""
+          : "queue empty — nothing awaiting validation";
+      }
+
+      async function decide(h, action, btn) {
+        btn.disabled = true;
+        try {
+          await api("/api/v1/curation/propose", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              sample_id: h.sample_id,
+              action,
+              actor,
+              actor_kind: "human",
+              rationale: `UI ${action} by ${actor}`,
+              apply: true,
+            }),
+          });
+          if (offset >= LIMIT) offset -= LIMIT;
+          await loadQueue();
+          await loadAudit();
+        } catch (err) {
+          alert(`not applied — guard or validation: ${err.message}`);
+          btn.disabled = false;
+        }
+      }
+
+      $("prev").addEventListener("click", () => { offset = Math.max(0, offset - LIMIT); loadQueue(); });
+      $("next").addEventListener("click", () => { offset += LIMIT; loadQueue(); });
+      $("refresh").addEventListener("click", () => { loadQueue(); loadAudit(); });
+
+      async function loadAudit() {
+        let data;
+        try {
+          data = await api("/api/v1/curation/events?status=applied&limit=15");
+        } catch (err) {
+          $("audit-status").textContent = err.message;
+          return;
+        }
+        const tb = $("audit");
+        tb.textContent = "";
+        for (const e of data.hits) {
+          const tr = document.createElement("tr");
+          const when = (e.resolved_at || "").replace("T", " ").slice(0, 19) || "—";
+          const cells = [when, e.action, e.actor, e.rationale || "—"];
+          for (const c of cells) {
+            const td = document.createElement("td");
+            td.textContent = c;
+            tr.appendChild(td);
+          }
+          tb.appendChild(tr);
+        }
+        $("audit-status").textContent = `${data.total.toLocaleString()} applied events total`;
+      }
+
+      (async () => {
+        try {
+          const config = await api("/config");
+          const mark = `FHRS · ${config.country_code} · CURATION`;
+          $("mark").textContent = mark;
+          $("mark-login").textContent = mark;
+        } catch {}
+        try {
+          const me = await api("/api/v1/auth/me");
+          if (me.authenticated) showWorkspace(me.actor);
+          else showLogin();
+        } catch {
+          showLogin();
+        }
+      })();
+    </script>
+  </body>
+</html>

@@ -2,7 +2,10 @@
 (N6 — no ad-hoc aggregates here), a minimal sample listing, and the static web app.
 """
 
-from fastapi import FastAPI, HTTPException, Query
+import hashlib
+import hmac
+
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -31,6 +34,10 @@ class ProposeRequest(BaseModel):
 class ResolveRequest(BaseModel):
     event_id: int
     approved: bool
+
+
+class LoginRequest(BaseModel):
+    password: str
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -244,10 +251,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "status": e.status,
                     "actor": e.actor,
                     "rationale": e.rationale,
+                    "resolved_at": e.resolved_at.isoformat() if e.resolved_at else None,
                 }
                 for e in rows
             ],
         }
+
+    # --- Curation UI auth (web/curation.html) --------------------------------
+    # The write endpoints stay open for tailnet automation by design (the
+    # nightly batch and external agents use them directly); this login gates
+    # the human validation workspace and attributes its writes.
+
+    def _session_token(password: str) -> str:
+        return hashlib.sha256(f"{password}\nfhrs-ui-session-v1".encode()).hexdigest()
+
+    @app.post("/api/v1/auth/login")
+    def auth_login(req: LoginRequest, response: Response) -> dict:
+        if not settings.ui_password:
+            raise HTTPException(status_code=403, detail="UI auth not configured")
+        if not hmac.compare_digest(
+            req.password.encode(), settings.ui_password.encode()
+        ):
+            raise HTTPException(status_code=401, detail="invalid password")
+        response.set_cookie(
+            "fhrs_session",
+            _session_token(settings.ui_password),
+            httponly=True,
+            samesite="lax",
+            max_age=30 * 86400,
+        )
+        return {"ok": True, "actor": settings.ui_actor}
+
+    @app.get("/api/v1/auth/me")
+    def auth_me(request: Request) -> dict:
+        token = request.cookies.get("fhrs_session", "")
+        authed = (
+            bool(settings.ui_password)
+            and bool(token)
+            and hmac.compare_digest(token, _session_token(settings.ui_password))
+        )
+        return {"authenticated": authed, "actor": settings.ui_actor if authed else None}
+
+    @app.post("/api/v1/auth/logout")
+    def auth_logout(response: Response) -> dict:
+        response.delete_cookie("fhrs_session")
+        return {"ok": True}
+
+    @app.get("/curation", include_in_schema=False)
+    def curation_page() -> FileResponse:
+        return FileResponse(web_dir / "curation.html")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:

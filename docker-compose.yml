@@ -33,6 +33,8 @@ services:
       FHRS_COUNTRIES_DIR: /app/countries
       FHRS_REGISTRY_PATH: /app/registry/checklists.yaml
       FHRS_WEB_DIR: /app/web
+      FHRS_UI_PASSWORD: ${FHRS_UI_PASSWORD:-}
+      FHRS_UI_ACTOR: ${FHRS_UI_ACTOR:-ui-owner}
     volumes:
       - payload-data:/data
     depends_on:
