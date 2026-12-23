@@ -14,7 +14,7 @@ import json
 from dataclasses import dataclass
 
 import httpx
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from fhrs.core.config import Settings, get_settings
@@ -28,6 +28,60 @@ from fhrs.rules.geo import GeoContext, load_geo_context, match_institutions
 # The only actions an LLM may propose. HIDE/UNHIDE stay human-only by policy.
 _LLM_ACTIONS = frozenset({"approve_geo", "reject", "flag_for_review"})
 _FAILSAFE = AllowedAction.FLAG_FOR_REVIEW
+
+
+def _is_machine_failure(rationale: str | None) -> bool:
+    """True for transient-infrastructure failure markers (retryable flags)."""
+    r = rationale or ""
+    return r in _MACHINE_FAILURE_RATIONALES or r.startswith("llm call failed:")
+
+
+_ESCALATE_AFTER = 3
+
+
+def _escalate_if_stuck(session: Session, sample: Sample, actor: str) -> None:
+    """Circuit breaker for persistent LLM failures. Once a sample has
+    accumulated _ESCALATE_AFTER applied machine-failure flags, add a
+    judgment-style escalation flag: the sample then leaves the retryable pool
+    (the queue anti-join sees a non-machine flag) and shows in the validation
+    UI's flagged view for a human decision. Idempotent."""
+    judged = session.scalar(
+        select(func.count(CurationEvent.id)).where(
+            CurationEvent.sample_id == sample.id,
+            CurationEvent.status == "applied",
+            CurationEvent.action == "flag_for_review",
+            CurationEvent.rationale.notin_(_MACHINE_FAILURE_RATIONALES),
+            CurationEvent.rationale.notlike("llm call failed:%"),
+        )
+    )
+    if judged:
+        return
+    machine = session.scalar(
+        select(func.count(CurationEvent.id)).where(
+            CurationEvent.sample_id == sample.id,
+            CurationEvent.status == "applied",
+            CurationEvent.action == "flag_for_review",
+            or_(
+                CurationEvent.rationale.in_(_MACHINE_FAILURE_RATIONALES),
+                CurationEvent.rationale.like("llm call failed:%"),
+            ),
+        )
+    ) or 0
+    if machine < _ESCALATE_AFTER:
+        return
+    propose_curation(
+        session,
+        sample,
+        AllowedAction.FLAG_FOR_REVIEW,
+        actor=actor,
+        actor_kind=ActorKind.AGENT,
+        rationale=(
+            f"escalated to human review: {machine} consecutive LLM machine "
+            "failures — the model cannot decide this sample"
+        ),
+        apply=True,
+    )
+    session.commit()
 
 # Machine-failure rationales (parse_decision / verify_sample fail-safes):
 # transient LLM infrastructure failures, not judgments. A sample whose only
@@ -288,6 +342,10 @@ def run_curate(
                 "status": event.status,
             }
             session.commit()
+            # Circuit breaker: repeated machine failures on this sample
+            # escalate it to the human review list (see _escalate_if_stuck).
+            if decision.action == _FAILSAFE and _is_machine_failure(decision.rationale):
+                _escalate_if_stuck(session, s, actor)
         except PolicyViolation as exc:
             report["guard_violations"].append(
                 {
