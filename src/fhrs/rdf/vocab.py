@@ -44,6 +44,26 @@ CURATION_ACTOR = VOCAB + "curationActor"
 CURATION_RATIONALE = VOCAB + "curationRationale"
 CURATION_STATUS = VOCAB + "curationStatus"
 WAS_OVERLAY_OF = VOCAB + "wasOverlayOf"
+# fhrs: properties — KSADB plane (mirrored in ksadb scripts/kg-ksadb-export.py;
+# additive source data on shared URIs, never corrections)
+READS = VOCAB + "reads"
+SIZE_BYTES = VOCAB + "sizeBytes"
+PLATFORM = VOCAB + "platform"
+INSTRUMENT_MODEL = VOCAB + "instrumentModel"
+LIBRARY_STRATEGY = VOCAB + "libraryStrategy"
+LIBRARY_SOURCE = VOCAB + "librarySource"
+SUBMITTED_DATE = VOCAB + "submittedDate"
+BIO_SAMPLE = VOCAB + "bioSample"
+ORGANISM = VOCAB + "organism"
+TAX_ID = VOCAB + "taxId"
+HOST = VOCAB + "host"
+TISSUE = VOCAB + "tissue"
+REGION = VOCAB + "region"
+LAT_LON = VOCAB + "latLon"
+COUNTRY_CODE = VOCAB + "countryCode"
+RUNS_COUNT = VOCAB + "runsCount"
+TOTAL_BASES = VOCAB + "totalBases"
+ADDED_AT = VOCAB + "addedAt"
 
 
 def sample_uri(accession: str) -> str:
