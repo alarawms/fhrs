@@ -14,12 +14,12 @@ import json
 from dataclasses import dataclass
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from fhrs.core.config import Settings, get_settings
 from fhrs.core.db import make_engine, make_session_factory
-from fhrs.core.models import Sample, Visibility
+from fhrs.core.models import CurationEvent, Sample, Visibility
 from fhrs.curation.policy import AllowedAction, ActorKind
 from fhrs.curation.service import PolicyViolation
 from fhrs.curation.service import propose as propose_curation
@@ -28,6 +28,16 @@ from fhrs.rules.geo import GeoContext, load_geo_context, match_institutions
 # The only actions an LLM may propose. HIDE/UNHIDE stay human-only by policy.
 _LLM_ACTIONS = frozenset({"approve_geo", "reject", "flag_for_review"})
 _FAILSAFE = AllowedAction.FLAG_FOR_REVIEW
+
+# Machine-failure rationales (parse_decision / verify_sample fail-safes):
+# transient LLM infrastructure failures, not judgments. A sample whose only
+# applied flags carry these stays eligible for retry; any model-judgment flag
+# retires the sample to human review (the validation UI's flagged view).
+_MACHINE_FAILURE_RATIONALES = (
+    "llm returned empty content",
+    "llm output unparseable or out of enum",
+)
+_DECISIVE_ACTIONS = ("approve_geo", "reject")
 
 
 @dataclass
@@ -217,6 +227,25 @@ def run_curate(
     query = select(Sample).where(Sample.visibility == Visibility.curation.value)
     if tier:
         query = query.where(Sample.tier == tier)
+    # Effective-queue anti-join: skip samples already decided (an applied
+    # approve_geo/reject overlay) and samples a model already judged uncertain
+    # (an applied flag whose rationale is not a machine-failure marker).
+    # Machine-failure flags stay retryable — transient infrastructure failures;
+    # per-sample commits mean retries never lose prior work.
+    query = query.where(
+        ~exists().where(
+            CurationEvent.sample_id == Sample.id,
+            CurationEvent.status == "applied",
+            CurationEvent.action.in_(_DECISIVE_ACTIONS),
+        ),
+        ~exists().where(
+            CurationEvent.sample_id == Sample.id,
+            CurationEvent.status == "applied",
+            CurationEvent.action == "flag_for_review",
+            CurationEvent.rationale.notin_(_MACHINE_FAILURE_RATIONALES),
+            CurationEvent.rationale.notlike("llm call failed:%"),
+        ),
+    )
     samples = session.scalars(query.order_by(Sample.id).limit(limit)).all()
     model = resolve_model(settings)
     report: dict = {
