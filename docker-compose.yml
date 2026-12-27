@@ -18,6 +18,12 @@ services:
 
   api:
     build: .
+    # Secrets (FHRS_UI_PASSWORD etc.) live in .env.local, which compose does
+    # not auto-read; load it explicitly. required:false so a fresh clone still
+    # comes up (UI login stays disabled until .env.local is provided).
+    env_file:
+      - path: .env.local
+        required: false
     # command other than "serve" is exec'd verbatim (N9), e.g.:
     #   docker compose run --rm api fhrs-harvest ingest-file /payloads/x.json
     ports:
@@ -33,7 +39,7 @@ services:
       FHRS_COUNTRIES_DIR: /app/countries
       FHRS_REGISTRY_PATH: /app/registry/checklists.yaml
       FHRS_WEB_DIR: /app/web
-      FHRS_UI_PASSWORD: ${FHRS_UI_PASSWORD:-}
+      # FHRS_UI_PASSWORD is supplied by .env.local via env_file (above), not here
       FHRS_UI_ACTOR: ${FHRS_UI_ACTOR:-ui-owner}
     volumes:
       - payload-data:/data
