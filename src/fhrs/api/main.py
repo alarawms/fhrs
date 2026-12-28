@@ -2,10 +2,13 @@
 
 import csv
 import io
+import os
+import secrets
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from fhrs.api.curation_views import curation_detail_payload, queue_payload
 from fhrs.api.discovery import (
@@ -34,6 +37,26 @@ CSV_FIELDS = [
     "study_title",
     "checklist_id",
 ]
+
+_curation_basic = HTTPBasic(auto_error=False)
+
+
+def require_curation_auth(
+    credentials: HTTPBasicCredentials | None = Depends(_curation_basic),
+) -> None:
+    """Password gate for the curation workbench API (Basic auth, password
+    only). Fails closed with 503 when FHRS_CURATION_PASSWORD is unset."""
+    expected = os.environ.get("FHRS_CURATION_PASSWORD", "")
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="curation auth not configured",
+        )
+    if credentials is None or not secrets.compare_digest(credentials.password, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="curation password required",
+        )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -141,7 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
         )
 
-    @app.get("/api/v1/curation")
+    @app.get("/api/v1/curation", dependencies=[Depends(require_curation_auth)])
     def curation_queue(
         limit: int = Query(default=20, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
@@ -149,7 +172,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with sessions() as session:
             return queue_payload(session, limit=limit, offset=offset)
 
-    @app.get("/api/v1/curation/{accession}")
+    @app.get("/api/v1/curation/{accession}", dependencies=[Depends(require_curation_auth)])
     def curation_detail(accession: str) -> dict:
         with sessions() as session:
             payload = curation_detail_payload(session, accession)

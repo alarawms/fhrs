@@ -44,6 +44,30 @@ async function getJson(url, options = {}) {
   return response.json()
 }
 
+function curationAuthHeaders() {
+  const pw = sessionStorage.getItem('fhrs-curation-pw')
+  return pw ? { Authorization: 'Basic ' + btoa('curator:' + pw) } : {}
+}
+
+async function curationGetJson(url) {
+  let response = await fetch(url, { headers: curationAuthHeaders() })
+  if (response.status === 401) {
+    const pw = window.prompt('Curation password:')
+    if (pw === null || pw === '') throw new Error('Curation password required')
+    sessionStorage.setItem('fhrs-curation-pw', pw)
+    response = await fetch(url, { headers: curationAuthHeaders() })
+  }
+  if (!response.ok) {
+    let detail = `${response.status} ${response.statusText}`
+    try {
+      const body = await response.json()
+      detail = body.detail || detail
+    } catch {}
+    throw new Error(detail)
+  }
+  return response.json()
+}
+
 function number(value) {
   return Number(value || 0).toLocaleString()
 }
@@ -337,7 +361,7 @@ async function openRecord(accession, kind) {
   if (!dialog.open) dialog.showModal()
   try {
     const path = kind === 'curation' ? `/api/v1/curation/${accession}` : `/api/v1/samples/${accession}`
-    const record = await getJson(path)
+    const record = kind === 'curation' ? await curationGetJson(path) : await getJson(path)
     appendRecord(record, kind)
   } catch (error) {
     $('record-content').replaceChildren(node('p', { className: 'alert error', text: `Record could not load: ${error.message}` }))
@@ -356,7 +380,7 @@ async function loadCuration() {
   $('curation-summary').textContent = 'Loading curation queue…'
   $('curation-error').hidden = true
   try {
-    const data = await getJson('/api/v1/curation?limit=50')
+    const data = await curationGetJson('/api/v1/curation?limit=50')
     $('curation-summary').textContent = `${number(data.total)} samples in curation · showing ${data.hits.length}`
     $('curation-list').replaceChildren()
     for (const sample of data.hits) {

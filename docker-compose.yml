@@ -21,6 +21,8 @@ services:
     #   docker compose run --rm api fhrs-harvest ingest-file /payloads/x.json
     ports:
       - "${FHRS_API_PORT:-8081}:8081"
+    env_file:
+      - .env
     environment:
       FHRS_COUNTRY_CODE: ${FHRS_COUNTRY_CODE:?set FHRS_COUNTRY_CODE in the root .env}
       FHRS_DATABASE_URL: postgresql+psycopg://fhrs:fhrs@db:5432/fhrs
