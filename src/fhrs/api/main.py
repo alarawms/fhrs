@@ -52,7 +52,9 @@ def require_curation_auth(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="curation auth not configured",
         )
-    if credentials is None or not secrets.compare_digest(credentials.password, expected):
+    if credentials is None or not secrets.compare_digest(
+        credentials.password.encode("utf-8"), expected.encode("utf-8")
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="curation password required",
