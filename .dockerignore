@@ -1,0 +1,18 @@
+# Keep the build context lean and secrets out of the daemon-side context.
+# The Dockerfile only COPYs specific paths; this prevents .env*, data and
+# VCS cruft from being sent at all (smaller context, no secret staging).
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+data/
+tests/
+docs/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+web/app.js.map
