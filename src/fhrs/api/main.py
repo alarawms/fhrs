@@ -41,6 +41,21 @@ CSV_FIELDS = [
 _curation_basic = HTTPBasic(auto_error=False)
 
 
+def _csv_safe(value):
+    """OWASP CSV-injection guard: prefix formula-triggering cells with '.
+    Pure numeric values (incl. negative coords) pass through untouched."""
+    if not isinstance(value, str) or not value:
+        return value
+    if value.startswith(("\t", "\r", "=", "+", "@")):
+        return "'" + value
+    if value.startswith("-"):
+        try:
+            float(value)
+        except ValueError:
+            return "'" + value
+    return value
+
+
 def require_curation_auth(
     credentials: HTTPBasicCredentials | None = Depends(_curation_basic),
 ) -> None:
@@ -58,6 +73,7 @@ def require_curation_auth(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="curation password required",
+            headers={"WWW-Authenticate": 'Basic realm="fhrs-curation"'},
         )
 
 
@@ -157,7 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             writer = csv.DictWriter(output, fieldnames=CSV_FIELDS, extrasaction="ignore")
             writer.writeheader()
             for row in rows:
-                writer.writerow(sample_payload(row))
+                writer.writerow({k: _csv_safe(v) for k, v in sample_payload(row).items()})
         return StreamingResponse(
             iter([output.getvalue()]),
             media_type="text/csv",

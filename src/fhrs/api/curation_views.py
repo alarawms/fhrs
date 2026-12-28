@@ -37,14 +37,23 @@ def queue_payload(session: Session, *, limit: int, offset: int) -> dict:
         limit=limit,
         offset=offset,
     )
+    # Batch the latest-event lookup: one query for the whole page instead of
+    # one per sample (N+1). Events are sparse, so fetching all events for the
+    # page's samples and keeping the highest id per sample is cheaper than N
+    # indexed lookups and identical in result (order_by id desc, limit 1).
+    sample_ids = [s.id for s in samples]
+    latest_by_sample: dict[int, CurationEvent] = {}
+    if sample_ids:
+        events = session.scalars(
+            select(CurationEvent)
+            .where(CurationEvent.sample_id.in_(sample_ids))
+            .order_by(CurationEvent.id)
+        ).all()
+        for ev in events:
+            latest_by_sample[ev.sample_id] = ev  # ascending id → last write wins
     hits = []
     for sample in samples:
-        latest = session.scalar(
-            select(CurationEvent)
-            .where(CurationEvent.sample_id == sample.id)
-            .order_by(CurationEvent.id.desc())
-            .limit(1)
-        )
+        latest = latest_by_sample.get(sample.id)
         hits.append(
             sample_payload(sample)
             | {
