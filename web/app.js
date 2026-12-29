@@ -368,15 +368,7 @@ async function openRecord(accession, kind) {
   }
 }
 
-function renderAgentConfiguration() {
-  const configured = state.config?.features?.agent_curation_configured
-  $('agent-configuration').textContent = configured
-    ? 'OpenAI review is configured. Run fhrs-curation review ACCESSION to create a non-applied proposal, then resolve it as a named human.'
-    : 'Model review is not configured. Deterministic checks remain available. Set FHRS_OPENAI_API_KEY and FHRS_OPENAI_MODEL to enable live proposals.'
-}
-
 async function loadCuration() {
-  renderAgentConfiguration()
   $('curation-summary').textContent = 'Loading curation queue…'
   $('curation-error').hidden = true
   try {
@@ -477,7 +469,6 @@ async function main() {
     }
     $('mark').textContent = `FHRS · ${state.config.country_code}`
     renderStats()
-    renderAgentConfiguration()
   } catch (error) {
     $('snapshot-note').textContent = `Snapshot unavailable: ${error.message}`
   }
